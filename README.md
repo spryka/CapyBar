@@ -75,7 +75,7 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
     <td width="55%" align="center"><br><img src="docs/menu-bar-icon.png" width="100%" alt="The menu of the CapyBar icon setting: Capybara, Chevron, Dot, Ellipsis and Grid."><br><br></td>
     <td width="45%" valign="middle">
       <h3>Pick its icon</h3>
-      <p>Keep the capybara, or switch to a plain chevron, dot, ellipsis or grid. Only the capybara wears the VPN shield.</p>
+      <p>Keep the capybara, or switch to a plain chevron, dot, ellipsis or grid.</p>
     </td>
   </tr>
   <tr>
