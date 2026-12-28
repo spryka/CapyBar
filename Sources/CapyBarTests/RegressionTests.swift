@@ -326,6 +326,30 @@ func regressionTests() {
         check(session.quit() && store.isAllowed(users) == false, "Quit during the loan puts it back off")
     }
 
+    section("Regression: the process that lent the switch restores it after a change of owner")
+    withTestDefaults { _, prefs in
+        let file = FileManager.default.temporaryDirectory.appending(path: "app.capybar.tests.\(UUID().uuidString).lock")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let previous = SwitchOwnership(file: file)
+        let next = SwitchOwnership(file: file)
+        check(previous.acquire() == .acquired, "the running copy holds the switches")
+        let store = list()
+        let session = Session(store, prefs)
+        session.setHidden(true, alpha)
+        session.setHidden(true, users)
+        session.beginLoan(users)
+        check(session.isOff(alpha) && !session.isOff(users), "the old owner hides one switch and lends the other")
+        check(next.acquire() == .busy, "the newly selected copy cannot write while the first holds the lock")
+        check(
+            previous.acquireForRestore(otherOwnerRunning: true) == .acquired,
+            "a newly selected copy cannot prevent the old owner from restoring")
+        check(session.quit() && !session.isOff(alpha) && session.isOff(users), "Quit restores both original values")
+        previous.release()
+        check(next.acquire() == .acquired, "the next copy can write once restoration has finished")
+        next.release()
+        check(next.acquireForRestore(otherOwnerRunning: true) == .busy, "defer to a running owner without a lock")
+    }
+
     section("Regression: an explicit show and a loan survive a refused write")
     withTestDefaults { _, prefs in
         let store = list()

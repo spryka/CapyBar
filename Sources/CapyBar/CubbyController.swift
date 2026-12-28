@@ -455,6 +455,7 @@ final class CubbyController {
     @ObservationIgnored private var unlisted: Set<String> = []
     @ObservationIgnored private var runningObservation: NSKeyValueObservation?
     @ObservationIgnored private var lastRunning: Set<String> = []
+    @ObservationIgnored private var hadOtherCopy = false
     /// Never-seen apps waiting for their status-item check, with the time after which
     /// they are dropped.
     @ObservationIgnored private var autoHideCandidates: [String: ContinuousClock.Instant] = [:]
@@ -477,6 +478,7 @@ final class CubbyController {
     /// of what it switched off (see `MenuBarSwitches`).
     @ObservationIgnored private lazy var switches = MenuBarSwitches(
         store: ControlCenterListStore(), prefs: prefs, ownBundleID: ownID)
+    @ObservationIgnored private let switchOwnership = SwitchOwnership()
     /// The list's state as last read: whether CapyBar can hide, or which setup step is next.
     private(set) var listStatus: MenuBarSwitches.Status = .noList {
         // Apps sharing a switch fold into one row only while the list can be read.
@@ -610,6 +612,7 @@ final class CubbyController {
         if prefs.known.isEmpty { prefs.known = running }
         known = prefs.known
         lastRunning = running
+        hadOtherCopy = otherCopyRunning
         agentWatch = MenuBarAgentWatch(currentPID: MenuBarAgentWatch.currentPID())
 
         // KVO on runningApplications, not didLaunchApplicationNotification: the
@@ -716,6 +719,7 @@ final class CubbyController {
 
     func stop() {
         prepareToQuit()
+        switchOwnership.release()
         runningObservation?.invalidate()
         runningObservation = nil
         workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
@@ -736,7 +740,7 @@ final class CubbyController {
         guard !running.isEmpty else { return [] }
         try? await Task.sleep(for: MenuBarStall.checkDelay)
         guard case .checked(let shown, let missing) = await checkShownOffMain(running) else { return [] }
-        switches.confirmShown(shown)
+        if switchOwnership.isHeld { switches.confirmShown(shown) }
         guard !missing.isEmpty else { return [] }
         logIconsNotBack(missing.count)
         return missing
@@ -839,12 +843,15 @@ final class CubbyController {
     }
 
     private func runningAppsChanged() {
+        let hasOtherCopy = otherCopyRunning
+        let copiesChanged = hasOtherCopy != hadOtherCopy
+        hadOtherCopy = hasOtherCopy
         let running = runningBundleIDs
         let launched = running.subtracting(lastRunning)
         let quit = lastRunning.subtracting(running)
         lastRunning = running
         if !quit.isEmpty { notes.appsQuit(quit) }
-        guard !launched.isEmpty else { return }
+        guard !launched.isEmpty || copiesChanged else { return }
         considerNewApps(launched)
         apply()
         // A previously quiet app or helper may now have an icon we can verify.
@@ -1097,9 +1104,16 @@ final class CubbyController {
         }
     }
 
+    private var isSelectedCopy: Bool {
+        guard canHide, let resolved = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ownID) else {
+            return false
+        }
+        return AppIdentity.canonicalPath(resolved) == AppIdentity.canonicalPath(Bundle.main.bundleURL)
+    }
+
     /// Only with full access: without it a hidden icon couldn't be opened from the panel,
     /// so after a revoke, or a grant for some apps only, every icon shows again.
-    private var wantsHiding: Bool { canHide && isTrusted && !isPaused && !isShuttingDown }
+    private var wantsHiding: Bool { isTrusted && !isPaused && !isShuttingDown && isSelectedCopy }
 
     /// Whether a recheck could change anything: something is to be hidden, or CapyBar has
     /// switches to put back (also in a copy that can't hide).
@@ -1123,15 +1137,34 @@ final class CubbyController {
     /// state (hidden, lent, paused, trust), so calling it again is always safe.
     private func apply(toggle: (id: String, hide: Bool)? = nil) {
         guard !isShuttingDown else { return }
-        guard !otherCopyRunning else {
+        let selected = isSelectedCopy
+        let hasOtherCopy = otherCopyRunning
+        let hiding = selected && isTrusted && !isPaused
+        // A second copy can pause normal writes. The process holding the lock must
+        // still finish its own loan or restore switches when it stops hiding.
+        let needsRestore = switchOwnership.isHeld && (!hiding || (loan == nil && hasOutstandingLoans))
+        guard !hasOtherCopy || needsRestore else {
             // Read only, so the panel shows the real reason, not a setup step.
             listStatus = switches.refreshStatus()
             if canHide { hidingProblem = "Another copy of CapyBar is running, so this one doesn’t hide icons." }
             return
         }
+        switch switchOwnership.acquire() {
+        case .acquired: break
+        case .busy:
+            listStatus = switches.refreshStatus()
+            hidingProblem = "Another copy of CapyBar is still putting its menu bar switches back."
+            return
+        case .failed:
+            listStatus = switches.refreshStatus()
+            hidingProblem = "Couldn’t claim the menu bar switches."
+            return
+        }
         var next = hidden
         let outcome = switches.reconcile(
-            hidden: &next, hiding: wantsHiding, loan: loan, toggle: toggle, settingsActive: settingsActive)
+            hidden: &next, hiding: hiding, loan: selected && isTrusted && !hasOtherCopy ? loan : nil,
+            toggle: hasOtherCopy ? nil : toggle, settingsActive: settingsActive)
+        if !selected, !hasOutstandingLoans, !switches.hasSwitchesOff { switchOwnership.release() }
         // A newly listed app or a fresh hide gets another chance after a missed icon.
         let recovered = clearIconless(outcome.covered.union(next.subtracting(hidden)))
         if hidden != next || recovered {
@@ -1160,7 +1193,7 @@ final class CubbyController {
         updateListWatch()
         // A hidden app that runs but isn't listed (at launch, or just hidden) gets the same
         // rechecks as one that just started, so a long wait is reported too.
-        if wantsHiding, !newlyUnlisted.isEmpty, !newlyUnlisted.isDisjoint(with: runningBundleIDs) {
+        if hiding, !newlyUnlisted.isEmpty, !newlyUnlisted.isDisjoint(with: runningBundleIDs) {
             switchKeeper.trigger(.appLaunched)
         }
     }
@@ -1168,11 +1201,15 @@ final class CubbyController {
     /// Switches back on everything CapyBar turned off: Quit, Uninstall. Apps the user
     /// switched back on in System Settings meanwhile leave the cubby, or the next launch
     /// would hide them again. True when nothing CapyBar turned off is left off.
-    /// Runs in any copy, also one that can't hide: restoring never fights another copy,
-    /// except the one that can hide, which keeps the record and restores it itself.
+    /// The copy holding the lock must restore even if LaunchServices now selects a
+    /// different copy. A recovery launch can also restore after the owner has gone.
     @discardableResult
     private func restoreSwitches() -> Bool {
-        guard !otherOwnerRunning else { return true }
+        switch switchOwnership.acquireForRestore(otherOwnerRunning: otherOwnerRunning) {
+        case .acquired: break
+        case .busy: return true
+        case .failed: return switches.ledger.isEmpty && !hasOutstandingLoans
+        }
         let (complete, letGo) = switches.restoreAll(intent: hidden, settingsActive: settingsActive)
         let shown = hidden.intersection(letGo)
         if !shown.isEmpty {
@@ -1426,7 +1463,7 @@ final class CubbyController {
     }
 
     private func shownChecked(_ verdict: MenuBarStall.ShownVerdict, generation: Int) {
-        guard shownChecks.isCurrent(generation), listStatus == .ready, !isShuttingDown,
+        guard switchOwnership.isHeld, shownChecks.isCurrent(generation), listStatus == .ready, !isShuttingDown,
             case .checked(let shown, let absent) = verdict
         else { return }
         switches.confirmShown(shown)
