@@ -95,18 +95,15 @@ With [Homebrew](https://brew.sh):
 brew install --cask capybar
 ```
 
-Or [download CapyBar](https://github.com/stepn1k/CapyBar/releases/latest/download/CapyBar.zip), unzip it and open the app. Needs macOS 27 or later.
+Or [download CapyBar](https://github.com/stepn1k/CapyBar/releases/latest/download/CapyBar.zip) and unzip it. Needs macOS 27 or later.
 
-**Then open CapyBar and:**
-
-1. Grant Accessibility and choose the menu bar list. CapyBar shows you how.
-2. Pick the apps to hide.
+Then open CapyBar and follow the steps it shows.
 
 To update, run `brew upgrade --cask capybar` or open a newer download.
 
 ---
 
-Like CapyBar? Give it a ⭐ so others can find it, or [buy me a coffee](https://ko-fi.com/Q1Z22BJXA9) ☕
+Like CapyBar? Give it a ⭐ so others can find it, or support it on [Ko-fi](https://ko-fi.com/Q1Z22BJXA9) ☕
 
 ## FAQ
 
