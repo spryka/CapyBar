@@ -19,7 +19,7 @@ scripts/bundle.sh --install
 open /Applications/CapyBar.app
 ```
 
-`--install` quits CapyBar and replaces the copy in /Applications, also one you installed from a release. CapyBar hides icons only when it runs from there. Your build is ad-hoc signed, so macOS treats it as a new app: the script resets CapyBar's permissions, and you grant Accessibility again after each build (and may need to choose the menu bar list again). If the reset fails, remove the old CapyBar entry in System Settings › Privacy & Security › Accessibility by hand. To go back to the release, install it again from [Releases](https://github.com/stepn1k/CapyBar/releases/latest).
+`--install` quits CapyBar and replaces the copy in /Applications, also one you installed from a release. Only one copy of CapyBar hides icons, so don’t run a build next to an installed one. Your build is ad-hoc signed, so macOS treats it as a new app: the script resets CapyBar's permissions, and you grant Accessibility again after each build (and may need to choose the menu bar list again). If the reset fails, remove the old CapyBar entry in System Settings › Privacy & Security › Accessibility by hand. To go back to the release, install it again from [Releases](https://github.com/stepn1k/CapyBar/releases/latest).
 
 Hold Option while launching CapyBar to start with every icon visible: it switches back on every app it switched off in System Settings › Menu Bar.
 

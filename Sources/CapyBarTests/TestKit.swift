@@ -26,7 +26,16 @@ func section(_ title: String) {
 /// or write the real settings.
 @MainActor
 func withTestDefaults(_ body: (UserDefaults, Preferences) -> Void) {
-    let suite = "app.capybar.tests.\(UUID().uuidString)"
+    // A path instead of a name keeps the domain's file out of ~/Library/Preferences, where
+    // macOS writes an empty one back some seconds after it is deleted.
+    let folder = FileManager.default.temporaryDirectory.appending(path: "app.capybar.tests.\(UUID().uuidString)")
+    let suite = folder.appending(path: "defaults").path
+    do {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    } catch {
+        return check(false, "test defaults folder")
+    }
+    defer { try? FileManager.default.removeItem(at: folder) }
     guard let defaults = UserDefaults(suiteName: suite) else { return check(false, "test defaults suite") }
     defer { defaults.removePersistentDomain(forName: suite) }
     body(defaults, Preferences(defaults: defaults, domain: suite))

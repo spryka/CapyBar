@@ -73,7 +73,7 @@ final class CubbyController {
     static let slowMenuRead: Duration = .milliseconds(300)
     @ObservationIgnored private var isPanelOpen = false
     var acceptsOpen: Bool { !isBusy && menuCopySession == nil }
-    /// A move to /Applications started from the panel is under way.
+    /// A move to Applications started from the panel is under way.
     private(set) var isMoving = false
     /// The last thing that happened, until the panel has shown it (see `PanelNotes`).
     private(set) var notes = PanelNotes()
@@ -434,9 +434,8 @@ final class CubbyController {
     let ownID: String
     /// Why this copy cannot hide, if it cannot (see `InstallLocation`).
     let installProblem: InstallLocation.Problem?
-    /// Only the copy in /Applications that LaunchServices knows hides icons: one copy owns
-    /// the switches and their record (a second one sharing the settings would fight it),
-    /// and a copy run from elsewhere may lose its grants.
+    /// Only an installed copy hides icons, and of two the one LaunchServices resolves: one
+    /// copy owns the switches and their record, and a second one would fight it.
     var canHide: Bool { installProblem == nil }
 
     @ObservationIgnored private let prefs: Preferences
@@ -455,6 +454,7 @@ final class CubbyController {
     @ObservationIgnored private var unlisted: Set<String> = []
     @ObservationIgnored private var runningObservation: NSKeyValueObservation?
     @ObservationIgnored private var lastRunning: Set<String> = []
+    @ObservationIgnored private var hadOtherCopy = false
     /// Never-seen apps waiting for their status-item check, with the time after which
     /// they are dropped.
     @ObservationIgnored private var autoHideCandidates: [String: ContinuousClock.Instant] = [:]
@@ -477,6 +477,7 @@ final class CubbyController {
     /// of what it switched off (see `MenuBarSwitches`).
     @ObservationIgnored private lazy var switches = MenuBarSwitches(
         store: ControlCenterListStore(), prefs: prefs, ownBundleID: ownID)
+    @ObservationIgnored private var switchOwnership = SwitchOwnership()
     /// The list's state as last read: whether CapyBar can hide, or which setup step is next.
     private(set) var listStatus: MenuBarSwitches.Status = .noList {
         // Apps sharing a switch fold into one row only while the list can be read.
@@ -550,26 +551,29 @@ final class CubbyController {
 
     private static func findInstallProblem(bundleID: String) -> InstallLocation.Problem? {
         let own = Bundle.main.bundleURL
+        let folders = InstallLocation.Folders.current
         func resolved() -> String? {
             guard !bundleID.isEmpty else { return nil }
             return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map(AppIdentity.canonicalPath)
         }
-        var problem = InstallLocation.problem(bundlePath: AppIdentity.canonicalPath(own), resolvedPath: resolved())
-        // Right after a move, LaunchServices may still point at the download's
-        // translocated view or at the trashed copy: register this copy and look again.
-        if case .otherCopy(let path) = problem, path.map(InstallLocation.isLeftover) ?? true {
-            LSRegisterURL(own as CFURL, true)
-            problem = InstallLocation.problem(bundlePath: AppIdentity.canonicalPath(own), resolvedPath: resolved())
+        func problem() -> InstallLocation.Problem? {
+            InstallLocation.problem(
+                bundlePath: AppIdentity.canonicalPath(own), resolvedPath: resolved(), folders: folders)
         }
-        return problem
+        let first = problem()
+        guard first == .otherCopy(nil) else { return first }
+        // LaunchServices knows no copy, for example right after a move: register this one
+        // and look again.
+        LSRegisterURL(own as CFURL, true)
+        return problem()
     }
 
     /// Why hiding is off because of where CapyBar runs. Kept apart from `notes`, which
     /// go once seen, so it never goes away while it holds.
     var installMessage: String? {
         switch installProblem {
-        case .outsideApplications:
-            return "To hide icons, CapyBar must run from the Applications folder."
+        case .notInstalled:
+            return "To hide icons, move CapyBar to the Applications folder."
         case .otherCopy(let path?):
             let folder = FileManager.default.displayName(atPath: (path as NSString).deletingLastPathComponent)
             return "Another copy of CapyBar, in \(folder), stops this one from hiding icons. "
@@ -583,7 +587,7 @@ final class CubbyController {
 
     /// The panel offers the move a downloaded copy makes by itself at launch.
     var canMoveToApplications: Bool {
-        installProblem == .outsideApplications && AppMover.canMove(bundleID: ownID) && !isMoving
+        installProblem == .notInstalled && AppMover.canMove(bundleID: ownID) && !isMoving
     }
 
     // MARK: - Lifecycle
@@ -594,8 +598,8 @@ final class CubbyController {
         // Safe mode: hold Option while launching to start with everything visible. Every
         // switch CapyBar turned off goes back on.
         if NSEvent.modifierFlags.contains(.option) { isPaused = true }
-        // A copy outside /Applications is a build being tried out: don't make it a
-        // login item.
+        // Not from Downloads, or while another copy is the installed one: the login item
+        // would point at the wrong copy.
         if canHide, !prefs.loginItemOffered {
             prefs.loginItemOffered = true
             setOpensAtLogin(true)
@@ -610,6 +614,7 @@ final class CubbyController {
         if prefs.known.isEmpty { prefs.known = running }
         known = prefs.known
         lastRunning = running
+        hadOtherCopy = otherCopyRunning
         agentWatch = MenuBarAgentWatch(currentPID: MenuBarAgentWatch.currentPID())
 
         // KVO on runningApplications, not didLaunchApplicationNotification: the
@@ -687,8 +692,8 @@ final class CubbyController {
         return ContinuousClock.now - left < Self.settingsGrace
     }
 
-    /// The panel's button for a copy outside /Applications that did not move itself at
-    /// launch. On success CapyBar quits and the moved copy starts.
+    /// The panel's button for a copy in Downloads that did not move itself at launch. On
+    /// success CapyBar quits and the moved copy starts.
     func moveToApplications() {
         guard canMoveToApplications else { return }
         isMoving = true
@@ -736,7 +741,7 @@ final class CubbyController {
         guard !running.isEmpty else { return [] }
         try? await Task.sleep(for: MenuBarStall.checkDelay)
         guard case .checked(let shown, let missing) = await checkShownOffMain(running) else { return [] }
-        switches.confirmShown(shown)
+        if switchOwnership.isHeld { switches.confirmShown(shown) }
         guard !missing.isEmpty else { return [] }
         logIconsNotBack(missing.count)
         return missing
@@ -839,12 +844,15 @@ final class CubbyController {
     }
 
     private func runningAppsChanged() {
+        let hasOtherCopy = otherCopyRunning
+        let copiesChanged = hasOtherCopy != hadOtherCopy
+        hadOtherCopy = hasOtherCopy
         let running = runningBundleIDs
         let launched = running.subtracting(lastRunning)
         let quit = lastRunning.subtracting(running)
         lastRunning = running
         if !quit.isEmpty { notes.appsQuit(quit) }
-        guard !launched.isEmpty else { return }
+        guard !launched.isEmpty || copiesChanged else { return }
         considerNewApps(launched)
         apply()
         // A previously quiet app or helper may now have an icon we can verify.
@@ -1079,23 +1087,10 @@ final class CubbyController {
         }
     }
 
-    /// While another copy runs, this one neither hides nor restores during work: the two
-    /// would fight over the list and the record.
+    /// While another copy runs, this one hides nothing new: the two would fight over the
+    /// list and the record. Only the copy holding the switches may still restore them (see
+    /// `SwitchOwnership`).
     private var otherCopyRunning: Bool { !otherCopies.isEmpty }
-
-    /// Whether another running copy is the one that can hide (in /Applications, where
-    /// LaunchServices finds CapyBar): it keeps the record and restores it itself.
-    private var otherOwnerRunning: Bool {
-        guard
-            let resolved = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ownID)
-                .map(AppIdentity.canonicalPath)
-        else { return false }
-        return otherCopies.contains { copy in
-            guard let url = copy.bundleURL else { return false }
-            let path = AppIdentity.canonicalPath(url)
-            return path == resolved && InstallLocation.problem(bundlePath: path, resolvedPath: resolved) == nil
-        }
-    }
 
     /// Only with full access: without it a hidden icon couldn't be opened from the panel,
     /// so after a revoke, or a grant for some apps only, every icon shows again.
@@ -1123,7 +1118,12 @@ final class CubbyController {
     /// state (hidden, lent, paused, trust), so calling it again is always safe.
     private func apply(toggle: (id: String, hide: Bool)? = nil) {
         guard !isShuttingDown else { return }
-        guard !otherCopyRunning else {
+        let hasOtherCopy = otherCopyRunning
+        let hiding = wantsHiding
+        // A second copy pauses normal writes. The copy that switched the apps must still
+        // finish its own loan or restore the switches when it stops hiding.
+        let restoring = !hiding || (loan == nil && hasOutstandingLoans)
+        guard switchOwnership.claim(otherCopyRunning: hasOtherCopy, restoring: restoring) else {
             // Read only, so the panel shows the real reason, not a setup step.
             listStatus = switches.refreshStatus()
             if canHide { hidingProblem = "Another copy of CapyBar is running, so this one doesn’t hide icons." }
@@ -1131,7 +1131,8 @@ final class CubbyController {
         }
         var next = hidden
         let outcome = switches.reconcile(
-            hidden: &next, hiding: wantsHiding, loan: loan, toggle: toggle, settingsActive: settingsActive)
+            hidden: &next, hiding: hiding, loan: canHide && isTrusted && !hasOtherCopy ? loan : nil,
+            toggle: hasOtherCopy ? nil : toggle, settingsActive: settingsActive)
         // A newly listed app or a fresh hide gets another chance after a missed icon.
         let recovered = clearIconless(outcome.covered.union(next.subtracting(hidden)))
         if hidden != next || recovered {
@@ -1160,7 +1161,7 @@ final class CubbyController {
         updateListWatch()
         // A hidden app that runs but isn't listed (at launch, or just hidden) gets the same
         // rechecks as one that just started, so a long wait is reported too.
-        if wantsHiding, !newlyUnlisted.isEmpty, !newlyUnlisted.isDisjoint(with: runningBundleIDs) {
+        if hiding, !newlyUnlisted.isEmpty, !newlyUnlisted.isDisjoint(with: runningBundleIDs) {
             switchKeeper.trigger(.appLaunched)
         }
     }
@@ -1168,11 +1169,11 @@ final class CubbyController {
     /// Switches back on everything CapyBar turned off: Quit, Uninstall. Apps the user
     /// switched back on in System Settings meanwhile leave the cubby, or the next launch
     /// would hide them again. True when nothing CapyBar turned off is left off.
-    /// Runs in any copy, also one that can't hide: restoring never fights another copy,
-    /// except the one that can hide, which keeps the record and restores it itself.
+    /// The copy that switched them restores them even while another one runs. A copy that
+    /// didn't leaves them to the other one, or restores them if it is the only one left.
     @discardableResult
     private func restoreSwitches() -> Bool {
-        guard !otherOwnerRunning else { return true }
+        guard switchOwnership.claim(otherCopyRunning: otherCopyRunning, restoring: true) else { return true }
         let (complete, letGo) = switches.restoreAll(intent: hidden, settingsActive: settingsActive)
         let shown = hidden.intersection(letGo)
         if !shown.isEmpty {
@@ -1426,7 +1427,7 @@ final class CubbyController {
     }
 
     private func shownChecked(_ verdict: MenuBarStall.ShownVerdict, generation: Int) {
-        guard shownChecks.isCurrent(generation), listStatus == .ready, !isShuttingDown,
+        guard switchOwnership.isHeld, shownChecks.isCurrent(generation), listStatus == .ready, !isShuttingDown,
             case .checked(let shown, let absent) = verdict
         else { return }
         switches.confirmShown(shown)
