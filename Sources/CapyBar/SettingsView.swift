@@ -76,9 +76,8 @@ struct SettingsSection: View {
                 .keyboardFocus(controller.isFocused(.openAtLogin))
                 .disabled(!controller.canHide)
                 .help(
-                    controller.canHide
-                        ? "Start CapyBar when you log in, so hidden icons stay hidden after a restart"
-                        : "Available once CapyBar is in the Applications folder")
+                    controller.installMessage
+                        ?? "Start CapyBar when you log in, so hidden icons stay hidden after a restart")
             if controller.loginItemNeedsApproval {
                 HStack(spacing: 4) {
                     Text("Allow CapyBar in Login Items to finish.")

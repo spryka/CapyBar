@@ -202,7 +202,7 @@ jobs:
           1. Unzip **CapyBar.zip** and open **CapyBar.app**. It moves itself to **Applications**.
           2. Follow the steps in CapyBar to grant access and choose the menu bar list. Coming from 0.10 or earlier, CapyBar asks for the list once; later updates keep both.
 
-          Updating? Open the new version the same way: it replaces the old one in Applications.
+          Updating? Open the new version the same way: it replaces the old one.
 
           <details>
           <summary>Verify the download</summary>

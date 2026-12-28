@@ -91,6 +91,8 @@ Search matches the names in the panel, ignoring case and accents: prefix first, 
 
 The search field is an ordinary macOS text field, so typing works in every language: input methods compose (Japanese, Chinese, Korean), dead keys put accents on letters, and ⌥ letters type. The panel handles the arrows, Return, Tab and Escape. Space presses the focused row or inserts a space at the caret in a nonempty search. During composition the input method gets these keys first.
 
-## Running from /Applications
+## Where it runs from
 
-CapyBar hides nothing unless it runs from `/Applications`; a copy opened anywhere else moves itself there and starts again. One copy owns the switches and their record: while another CapyBar runs, this one hides nothing and says so, and Uninstall waits until the other copy quits. A copy that can't hide still switches back on what CapyBar switched off (at launch, on an Option-held launch and at Quit), unless the copy in `/Applications` is running: that one keeps the record.
+CapyBar runs from `/Applications`, `~/Applications` or another folder you choose, for example with Homebrew’s `--appdir`. A downloaded copy installs itself into `/Applications` on first install, wherever it was opened from. For an update, CapyBar looks for an existing installation, including closed copies registered with macOS, and updates it in its own folder. If macOS launches a copy in `/Applications` or `~/Applications` from a temporary read-only folder (App Translocation), CapyBar reopens it from its original location; a translocated copy from any other folder counts as a download.
+
+One copy hides icons at a time. Of two installed copies, it is the one macOS selects for CapyBar’s bundle ID; a copy in Downloads or the Trash doesn’t count. While two copies run, neither hides anything new. The copy that switched apps off returns any switches it temporarily enabled and restores the rest when it quits. If it has gone, the remaining copy or the next launch uses the record to recover those switches. Uninstall waits until the other copy quits.

@@ -34,7 +34,7 @@ scripts/bundle.sh                                                            # b
 | App state, glue between all of the above | `CapyBar/CubbyController.swift` |
 | Menu bar icon, right-click menu, opening and closing the panel | `CapyBar/StatusItemController.swift`, `CapybaraIcon.swift`, `CapyBarCore/OutsideClickWatcher.swift` |
 | Panel and settings UI | `CapyBar/PanelView.swift`, `SettingsView.swift` (the "?" tips are here too); notes under the icons in `CapyBarCore/PanelNotes.swift`, rows kept in place while the panel is open in `ShownRows.swift` |
-| Install location, moving into /Applications | `CapyBarCore/InstallLocation.swift`, `CapyBar/AppMover.swift` |
+| Install location, moving a download into /Applications | `CapyBarCore/InstallLocation.swift`, `CapyBar/AppMover.swift` |
 | Updates, login item, uninstall | `CapyBarCore/UpdateCheck.swift`, `CapyBar/Updater.swift`, `LoginItem.swift`, `Uninstaller.swift` |
 | Tests | `CapyBarTests/<Area>Tests.swift`. List new test functions in `suites` in `CapyBarTests/main.swift` (the full run fails if one is missing); throwaway settings via `withTestDefaults`, time via `ManualClock` |
 | Build, CI, releases | `scripts/bundle.sh`, `scripts/next-version.sh`, `.github/workflows/` (the steps are explained in comments in `release.yml`) |
@@ -55,7 +55,7 @@ scripts/bundle.sh                                                            # b
 - **Two grants.** Accessibility, and the one list file the user picks (Full Disk Access also works; never ask for it). No Screen Recording, no Input Monitoring. The global shortcut uses Carbon `RegisterEventHotKey`, which sees only its own combination.
 - **No network** except the opt-in update check (`version.json` from the latest GitHub release). No analytics, no accounts.
 - **Event-driven.** No repeating timers. React to app launches, wake, MenuBarAgent restarts, list-file changes and user actions. The exceptions: short polling while something the user opened is on screen (an icon's menu), one-shot rechecks after a hidden app launches, and the stall check 1.5 s after switching off. Never restart MenuBarAgent without the user's click: the whole menu bar blinks.
-- **Runs only from `/Applications`.** One copy owns the switches and their record.
+- **One copy owns the switches and their record.** It may be in any folder except Downloads, the Trash or a translocated path; of two such copies, the one LaunchServices resolves (a copy that can't hide doesn't count). While two run, only the one that switched apps off may write, and only to restore. Only a fresh download moves itself.
 - **Tests never touch the real menu bar or the real list.** The list store, Accessibility and clicks are faked.
 - **No default global shortcut.** It would take a combination away from every app.
 - **MIT.** Never read or copy code from GPL projects (for example Ice, Thaw, Dimble). MIT or Apache-2.0 code is fine with attribution: a header comment in the file.

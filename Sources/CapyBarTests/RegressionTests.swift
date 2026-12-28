@@ -326,6 +326,25 @@ func regressionTests() {
         check(session.quit() && store.isAllowed(users) == false, "Quit during the loan puts it back off")
     }
 
+    section("Regression: the process that lent the switch restores it after a change of owner")
+    withTestDefaults { _, prefs in
+        var previous = SwitchOwnership()
+        var next = SwitchOwnership()
+        check(previous.claim(otherCopyRunning: false, restoring: false), "the only running copy claims the switches")
+        let store = list()
+        let session = Session(store, prefs)
+        session.setHidden(true, alpha)
+        session.setHidden(true, users)
+        session.beginLoan(users)
+        check(session.isOff(alpha) && !session.isOff(users), "it hides one switch and lends the other")
+        check(!next.claim(otherCopyRunning: true, restoring: false), "a second copy cannot write")
+        check(!next.claim(otherCopyRunning: true, restoring: true) && !next.isHeld, "nor restore")
+        check(!previous.claim(otherCopyRunning: true, restoring: false), "the first makes no new changes meanwhile")
+        check(previous.claim(otherCopyRunning: true, restoring: true), "but may restore")
+        check(session.quit() && !session.isOff(alpha) && session.isOff(users), "Quit restores both original values")
+        check(next.claim(otherCopyRunning: false, restoring: false), "the second copy takes over once it is alone")
+    }
+
     section("Regression: an explicit show and a loan survive a refused write")
     withTestDefaults { _, prefs in
         let store = list()
