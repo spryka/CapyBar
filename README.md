@@ -98,8 +98,7 @@ A downloaded copy installs itself into Applications when you open it. When CapyB
 Or install it with [Homebrew](https://brew.sh):
 
 ```bash
-brew tap stepn1k/capybar https://github.com/stepn1k/CapyBar
-brew install --cask stepn1k/capybar/capybar
+brew install --cask capybar
 ```
 
 `brew upgrade --cask capybar` updates it.
