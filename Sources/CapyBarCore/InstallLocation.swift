@@ -2,12 +2,12 @@ import Foundation
 
 /// Where CapyBar runs from, and whether that copy can hide icons.
 ///
-/// One copy owns the "Allow in the Menu Bar" switches and CapyBar's record of them: the
-/// one LaunchServices resolves for its bundle ID. Another copy would share the settings
-/// and fight it. The folder is the user's choice (Homebrew's `--appdir`, ~/Applications),
-/// as long as the copy stays there: one in Downloads or in the Trash is soon deleted, and
-/// a translocated one has a new path at every launch, which breaks its login item and
-/// Uninstall.
+/// One copy owns the "Allow in the Menu Bar" switches and CapyBar's record of them. Of two
+/// installed copies it is the one LaunchServices resolves for the bundle ID: the other
+/// would share the settings and fight it. The folder is the user's choice (Homebrew's
+/// `--appdir`, ~/Applications), as long as the copy stays there: one in Downloads or in the
+/// Trash is soon deleted, and a translocated one has a new path at every launch, which
+/// breaks its login item and Uninstall.
 package enum InstallLocation {
 
     /// Where a download moves. Always the same name, so one renamed "CapyBar 2.app"
@@ -40,35 +40,36 @@ package enum InstallLocation {
         /// Runs from a place it won't stay in: Downloads, the Trash, or the read-only copy
         /// Gatekeeper makes of a downloaded app (App Translocation).
         case notInstalled
-        /// Installed, but LaunchServices resolves the bundle ID to another copy (its
-        /// path), or to none.
+        /// Installed, but LaunchServices resolves the bundle ID to another installed copy
+        /// (its path), or to none.
         case otherCopy(String?)
     }
 
+    /// A copy that can't hide doesn't count as another one: LaunchServices may
+    /// prefer a newer download over the installed copy.
     /// Paths are compared as given: the caller standardizes them and resolves symlinks.
     package static func problem(bundlePath: String, resolvedPath: String?, folders: Folders) -> Problem? {
         guard isInstalled(bundlePath, folders: folders) else { return .notInstalled }
-        guard let resolvedPath, trimmed(resolvedPath) == trimmed(bundlePath) else {
-            return .otherCopy(resolvedPath)
+        guard let resolvedPath else { return .otherCopy(nil) }
+        if trimmed(resolvedPath) == trimmed(bundlePath) || !isInstalled(resolvedPath, folders: folders) {
+            return nil
         }
-        return nil
+        return .otherCopy(resolvedPath)
     }
 
     /// In a folder the app stays in.
     package static func isInstalled(_ path: String, folders: Folders) -> Bool {
-        !isLeftover(path) && !path.hasPrefix(folders.downloads + "/")
+        !isTranslocated(path) && !isInTrash(path) && !path.hasPrefix(folders.downloads + "/")
+    }
+
+    private static func isInApplications(_ path: String, folders: Folders) -> Bool {
+        path.hasPrefix("/Applications/") || path.hasPrefix(folders.home + "/Applications/")
     }
 
     /// Gatekeeper runs a quarantined app opened where it was downloaded from a random
     /// read-only folder.
     package static func isTranslocated(_ path: String) -> Bool {
         path.contains("/AppTranslocation/")
-    }
-
-    /// A LaunchServices record left behind by a move: the translocated view of a
-    /// download, or a copy in the Trash. Registering the running copy again fixes it.
-    package static func isLeftover(_ path: String) -> Bool {
-        isTranslocated(path) || isInTrash(path)
     }
 
     private static func isInTrash(_ path: String) -> Bool {
@@ -85,14 +86,15 @@ package enum InstallLocation {
         return isTranslocated(bundlePath) || (isQuarantined && source.hasPrefix(folders.downloads + "/"))
     }
 
-    /// Keep a translocated copy in its original place if it is already installed. For a
-    /// download, prefer the existing LaunchServices selection, then a standard location,
-    /// then the remaining registered copies in LaunchServices order.
+    /// Keep a translocated copy in its original place if that is an Applications folder.
+    /// Anywhere else it is a download, also on the Desktop: prefer the existing
+    /// LaunchServices selection, then a standard location, then the remaining registered
+    /// copies in LaunchServices order.
     package static func destination(
         source: String, preferredCopy: String?, registeredCopies: [String], folders: Folders,
         isExistingInstall: (String) -> Bool
     ) -> String {
-        if isInstalled(source, folders: folders) { return source }
+        if isInApplications(source, folders: folders) { return source }
         let usual = [installedPath, folders.personalInstalledPath]
         let preferred = preferredCopy.map { [$0] } ?? []
         return (preferred + usual + registeredCopies).first {

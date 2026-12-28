@@ -30,7 +30,6 @@ cask "capybar" do
   ]
 
   caveats <<~EOS
-    CapyBar hides icons only when it runs from /Applications, so don't install it
-    with a custom --appdir. Follow its steps to grant access.
+    Follow CapyBar's steps to grant access.
   EOS
 end

@@ -36,7 +36,9 @@ func installLocationTests() {
     check(
         problem(personal, resolved: app) == .otherCopy(app),
         "with two copies, only the one LaunchServices picks can hide")
-    check(problem(app, resolved: downloads) == .otherCopy(downloads), "also when it picks a download")
+    for place in [downloads, translocated, trash, volumeTrash] {
+        check(problem(app, resolved: place) == nil, "a copy that cannot hide does not stop the installed one: \(place)")
+    }
     check(problem(app, resolved: nil) == .otherCopy(nil), "LaunchServices knows no copy")
 
     section("InstallLocation.shouldMoveAutomatically")
@@ -91,15 +93,15 @@ func installLocationTests() {
     check(
         destination(downloads, registered: [translocated, downloads, trash]) == app,
         "a download or a leftover registration is not an update target")
-    for place in [app, personal, custom] {
-        check(destination(place, preferred: app, existing: [app]) == place, "keep a translocated copy in \(place)")
+    for place in [app, personal] {
+        check(
+            destination(place, preferred: custom, existing: [custom]) == place, "keep a translocated copy in \(place)")
     }
-
-    section("InstallLocation.isLeftover")
-    check(InstallLocation.isLeftover(translocated), "a translocated view is a leftover record")
-    check(InstallLocation.isLeftover(trash), "a copy in the home Trash is a leftover record")
-    check(InstallLocation.isLeftover(volumeTrash), "a copy in a volume's Trash is a leftover record")
-    check(!InstallLocation.isLeftover(downloads), "a real copy elsewhere is not")
+    let desktop = "/Users/me/Desktop/CapyBar.app"
+    check(destination(desktop, preferred: desktop) == app, "a download on the Desktop goes to /Applications")
+    check(
+        destination(desktop, preferred: desktop, registered: [desktop, custom], existing: [desktop, custom]) == custom,
+        "or updates the copy in a custom folder")
 
     section("InstallLocation.shouldReplace")
     check(

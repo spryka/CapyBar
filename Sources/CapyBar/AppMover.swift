@@ -5,23 +5,23 @@ import os
 
 private let logger = Log.logger("install")
 
-/// Moves CapyBar out of Downloads and reopens it from its new place, so that a fresh
+/// Moves a downloaded CapyBar into place and reopens it from its new place, so that a fresh
 /// download works without the user doing anything (see `InstallLocation`).
 @MainActor
 enum AppMover {
 
     enum Failure: Error {
         case otherApp
-        case notWritable
+        case notWritable(folder: String)
         case failed(String)
 
         var message: String {
             switch self {
             case .otherApp:
                 "Couldn’t install CapyBar: another app named CapyBar is already in Applications."
-            case .notWritable:
-                "Couldn’t install CapyBar: macOS didn’t allow it. "
-                    + "Drag CapyBar into Applications in Finder and open it from there."
+            case .notWritable(let folder):
+                "Couldn’t install CapyBar: macOS didn’t allow it. Drag CapyBar into "
+                    + "\(folder == "/Applications" ? "Applications" : folder) in Finder and open it from there."
             case .failed(let details):
                 "Couldn’t install CapyBar: \(details)"
             }
@@ -72,6 +72,7 @@ enum AppMover {
                 && Bundle(url: candidate)?.bundleIdentifier == bundleID
         }
         let destination = URL(fileURLWithPath: path)
+        let folder = destination.deletingLastPathComponent()
 
         if (try? fm.destinationOfSymbolicLink(atPath: destination.path)) != nil {
             return .failed("\(destination.path) is a link.")
@@ -86,7 +87,7 @@ enum AppMover {
                 return .failed("the app changed while CapyBar was running.")
             }
             removeQuarantine(destination)
-            guard !isQuarantined(destination) else { return .notWritable }
+            guard !isQuarantined(destination) else { return .notWritable(folder: folder.path) }
             runLSRegister(["-u", running.path])
             LSRegisterURL(destination as CFURL, true)
             logger.info("already installed, relaunching without translocation")
@@ -108,15 +109,15 @@ enum AppMover {
         }
 
         // Copy and check everything before touching the installed copy, so a failure
-        // leaves it running as it was.
-        let staged = destination.deletingLastPathComponent()
-            .appendingPathComponent(".CapyBar-\(ProcessInfo.processInfo.processIdentifier).app")
+        // leaves it running as it was. Always the same name, so the next install removes
+        // what an interrupted one left behind.
+        let staged = folder.appendingPathComponent(".CapyBar-update.app")
         do {
             try? fm.removeItem(at: staged)
             try fm.copyItem(at: source, to: staged)
         } catch {
             try? fm.removeItem(at: staged)
-            return failure(error)
+            return failure(error, folder: folder)
         }
         // The flag goes only from bytes Gatekeeper already let run: the copy must be
         // this very code, unmodified. That also keeps the Accessibility grant, which is
@@ -146,9 +147,13 @@ enum AppMover {
         } catch {
             try? fm.removeItem(at: staged)
             if !others.isEmpty, installed != nil {
-                workspace.openApplication(at: destination, configuration: .init())
+                // This process has the same bundle ID: without a new instance macOS would
+                // only bring it forward instead of starting the installed copy again.
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.createsNewApplicationInstance = true
+                workspace.openApplication(at: destination, configuration: configuration)
             }
-            return failure(error)
+            return failure(error, folder: folder)
         }
 
         forget(source, running: running, keeping: destination)
@@ -174,22 +179,20 @@ enum AppMover {
         return originalPath(url as CFURL, nil)?.takeRetainedValue() as URL? ?? url
     }
 
-    /// Only the installed copy that LaunchServices resolves can hide icons. Unregister
-    /// the download and its translocated copy before trashing the download.
+    /// Leave one copy: unregister the download and its translocated view, then trash the
+    /// download.
     private static func forget(_ source: URL, running: URL, keeping destination: URL) {
         guard !AppIdentity.isSameFile(source, destination) else { return }
         runLSRegister(["-u", source.path])
         if running != source { runLSRegister(["-u", running.path]) }
-        if !InstallLocation.isInstalled(AppIdentity.canonicalPath(source), folders: .current) {
-            try? FileManager.default.trashItem(at: source, resultingItemURL: nil)
-        }
+        try? FileManager.default.trashItem(at: source, resultingItemURL: nil)
     }
 
-    private static func failure(_ error: Error) -> Failure {
+    private static func failure(_ error: Error, folder: URL) -> Failure {
         logger.error("move failed: \(error.localizedDescription, privacy: .public)")
         let code = (error as? CocoaError)?.code
         return code == .fileWriteNoPermission || code == .fileReadNoPermission
-            ? .notWritable : .failed(error.localizedDescription)
+            ? .notWritable(folder: folder.path) : .failed(error.localizedDescription)
     }
 
     /// The bundle at `url` is valid and carries the same code directory hash as the
@@ -223,7 +226,8 @@ enum AppMover {
 
     private static func quitOtherCopies(_ others: [NSRunningApplication]) -> Bool {
         others.forEach { $0.terminate() }
-        let deadline = Date().addingTimeInterval(3)
+        // Before it exits, the old copy checks that its icons came back.
+        let deadline = Date().addingTimeInterval(10)
         while others.contains(where: { !$0.isTerminated }), Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
