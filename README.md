@@ -72,6 +72,13 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
     </td>
   </tr>
   <tr>
+    <td width="55%" align="center"><br><img src="docs/menu-bar-icon.png" width="100%" alt="The menu of the CapyBar icon setting: Capybara, Chevron, Dot, Ellipsis and Grid."><br><br></td>
+    <td width="45%" valign="middle">
+      <h3>Pick its icon</h3>
+      <p>Keep the capybara, or switch to a plain chevron, dot, ellipsis or grid. Only the capybara wears the VPN shield.</p>
+    </td>
+  </tr>
+  <tr>
     <td width="55%" align="center"><br><img src="docs/keyboard-settings.gif" width="100%" alt="In the settings, the arrow keys go down the list. Space shows Slack's icon and hides it again, Option-Up and Option-Down move it, Tab goes to the options and Space turns Hide new apps off and on."><br><br></td>
     <td width="45%" valign="middle">
       <h3>Set it up without the mouse</h3>
