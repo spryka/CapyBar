@@ -66,6 +66,14 @@ func preferencesTests() {
     section("Preferences: stored settings survive damage")
     withTestDefaults { defaults, prefs in
         check(prefs.showsVPNStatus, "VPN status is on by default")
+        check(prefs.menuBarIcon == .capybara, "the capybara is the icon by default")
+        prefs.menuBarIcon = .chevron
+        check(Preferences(defaults: defaults).menuBarIcon == .chevron, "the chosen icon is remembered")
+        defaults.set("giraffe", forKey: Preferences.Key.menuBarIcon)
+        check(prefs.menuBarIcon == .capybara, "an unknown icon reads as the capybara")
+        check(
+            MenuBarIcon.allCases.map(\.next) == [.chevron, .dot, .ellipsis, .grid, .capybara],
+            "Space on the icon row goes through every icon and around")
         check(prefs.hotkey == nil, "no global shortcut by default")
         check(!prefs.checksForUpdates, "no network by default")
         defaults.set((0..<6_000).map { "app.\($0)" }, forKey: Preferences.Key.hidden)

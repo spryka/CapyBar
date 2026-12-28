@@ -138,6 +138,17 @@ final class CubbyController {
         }
     }
 
+    var menuBarIcon: MenuBarIcon {
+        didSet {
+            guard menuBarIcon != oldValue else { return }
+            prefs.menuBarIcon = menuBarIcon
+            onMenuBarIconChange?()
+        }
+    }
+
+    /// Called when `menuBarIcon` changes, so the status item can redraw itself.
+    @ObservationIgnored var onMenuBarIconChange: (() -> Void)?
+
     /// The VPN to show; nil when none is set up or showing it is off.
     private(set) var vpn: VPNStatus?
     /// Called when `vpn` changes, so the status item can redraw the capybara.
@@ -152,7 +163,7 @@ final class CubbyController {
         /// The block that opens System Settings › Menu Bar, under the apps.
         case menuBarSettings
         /// The tiles, left to right, then the card's rows.
-        case hideNewApps, vpnStatus, checksForUpdates, shortcut, showsNotRunningApps
+        case hideNewApps, vpnStatus, checksForUpdates, shortcut, menuBarIcon, showsNotRunningApps
         /// The block that opens System Settings › Login Items, under the card.
         case loginItemsSettings
 
@@ -286,13 +297,14 @@ final class CubbyController {
         }
     }
 
-    /// Return or Space on a settings row: flips its switch, records the shortcut, or opens
-    /// System Settings.
+    /// Return or Space on a settings row: flips its switch, records the shortcut, picks the
+    /// next icon, or opens System Settings.
     private func pressSettingsRow(_ id: String) {
         switch OptionRow(rowID: id) {
         case .hideNewApps: hideNewApps.toggle()
         case .showsNotRunningApps: showsNotRunningApps.toggle()
         case .shortcut: isRecordingHotkey = true
+        case .menuBarIcon: menuBarIcon = menuBarIcon.next
         case .vpnStatus: showsVPNStatus.toggle()
         case .checksForUpdates: Updater.shared.checksAutomatically.toggle()
         case .loginItemsSettings: openLoginItemsSettings()
@@ -538,6 +550,7 @@ final class CubbyController {
         hideNewApps = prefs.hideNewApps
         showsNotRunningApps = prefs.showsNotRunningApps
         showsVPNStatus = prefs.showsVPNStatus
+        menuBarIcon = prefs.menuBarIcon
         hotkey = prefs.hotkey
         ownID = Bundle.main.bundleIdentifier ?? ""
         installProblem = Self.findInstallProblem(bundleID: ownID)

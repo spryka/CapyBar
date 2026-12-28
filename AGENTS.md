@@ -32,7 +32,7 @@ scripts/bundle.sh                                                            # b
 | Global shortcut | `CapyBar/HotkeyCenter.swift`, `CapyBarCore/KeyCombo.swift` |
 | Stored settings | `CapyBarCore/Preferences.swift` |
 | App state, glue between all of the above | `CapyBar/CubbyController.swift` |
-| Menu bar icon, right-click menu, opening and closing the panel | `CapyBar/StatusItemController.swift`, `CapybaraIcon.swift`, `CapyBarCore/OutsideClickWatcher.swift` |
+| Menu bar icon and its alternatives, right-click menu, opening and closing the panel | `CapyBar/StatusItemController.swift`, `CapybaraIcon.swift`, `CapyBarCore/MenuBarIcon.swift`, `OutsideClickWatcher.swift` |
 | Panel and settings UI | `CapyBar/PanelView.swift`, `SettingsView.swift` (the "?" tips are here too); notes under the icons in `CapyBarCore/PanelNotes.swift`, rows kept in place while the panel is open in `ShownRows.swift` |
 | Install location, moving a download into /Applications | `CapyBarCore/InstallLocation.swift`, `CapyBar/AppMover.swift` |
 | Updates, login item, uninstall | `CapyBarCore/UpdateCheck.swift`, `CapyBar/Updater.swift`, `LoginItem.swift`, `Uninstaller.swift` |

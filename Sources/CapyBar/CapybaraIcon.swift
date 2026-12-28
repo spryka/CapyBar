@@ -132,16 +132,75 @@ enum CapybaraIcon {
     ]
 }
 
+extension MenuBarIcon {
+    /// The icon in the open panel's pose: `turn` also flips the chevron from down (0) to up
+    /// (1). Only the capybara blinks and wears the shield.
+    func image(turn: CGFloat = 0, blink: CGFloat = 0, shield: Bool = false) -> NSImage {
+        switch self {
+        case .capybara:
+            CapybaraIcon.image(turn: turn, blink: blink, shield: shield)
+        case .chevron:
+            Self.plain {
+                let rise = 2.5 * (1 - 2 * turn)
+                let path = NSBezierPath()
+                path.move(to: NSPoint(x: 5, y: 9.5 - rise))
+                path.line(to: NSPoint(x: 10, y: 9.5 + rise))
+                path.line(to: NSPoint(x: 15, y: 9.5 - rise))
+                path.lineWidth = 2
+                path.lineCapStyle = .round
+                path.lineJoinStyle = .round
+                path.stroke()
+            }
+        case .dot:
+            Self.plain { Self.fillDot(x: 10, radius: 3.25) }
+        case .ellipsis:
+            Self.plain { for x in [4.5, 10, 15.5] { Self.fillDot(x: x, radius: 1.6) } }
+        case .grid:
+            Self.plain {
+                // On whole points, so the gaps stay sharp at 1x.
+                for (x, y) in [(4, 3), (11, 3), (4, 10), (11, 10)] {
+                    let square = NSRect(x: x, y: y, width: 5, height: 5)
+                    NSBezierPath(roundedRect: square, xRadius: 1, yRadius: 1).fill()
+                }
+            }
+        }
+    }
+
+    /// A template on the capybara's canvas, so switching never moves the icons beside it.
+    private static func plain(_ draw: @escaping () -> Void) -> NSImage {
+        let image = NSImage(size: CapybaraIcon.size, flipped: true) { _ in
+            NSColor.black.set()
+            draw()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "CapyBar"
+        return image
+    }
+
+    private static func fillDot(x: CGFloat, radius: CGFloat) {
+        NSBezierPath(ovalIn: NSRect(x: x - radius, y: 9 - radius, width: radius * 2, height: radius * 2)).fill()
+    }
+}
+
 /// Turns the capybara on a status bar button to face the viewer and blinks once, or
-/// turns it back. Redraws the button only while an animation runs.
+/// turns it back; flips the chevron the same way. Redraws the button only while an
+/// animation runs.
 @MainActor
-final class CapybaraIconAnimator {
+final class MenuBarIconAnimator {
     private static let turnDuration: CFTimeInterval = 0.28
     private static let turnBackDuration: CFTimeInterval = 0.2
     private static let blinkStart: CFTimeInterval = 0.32
     private static let blinkDuration: CFTimeInterval = 0.15
 
-    /// The shield badge, shown while a VPN is connected.
+    var style: MenuBarIcon {
+        didSet {
+            guard style != oldValue else { return }
+            redraw()
+        }
+    }
+
+    /// The shield badge, shown on the capybara while a VPN is connected.
     var shield = false {
         didSet {
             guard shield != oldValue else { return }
@@ -156,9 +215,10 @@ final class CapybaraIconAnimator {
     private var from: CGFloat = 0
     private var start: CFTimeInterval = 0
 
-    init(button: NSStatusBarButton) {
+    init(button: NSStatusBarButton, style: MenuBarIcon) {
         self.button = button
-        button.image = CapybaraIcon.image(shield: shield)
+        self.style = style
+        button.image = style.image()
     }
 
     isolated deinit {
@@ -200,21 +260,21 @@ final class CapybaraIconAnimator {
         if finished {
             stop()
         } else {
-            button?.image = CapybaraIcon.image(turn: turn, blink: blink, shield: shield)
+            button?.image = style.image(turn: turn, blink: blink, shield: shield)
         }
     }
 
     /// Draws the icon as it stands now; a running animation does it on its next frame.
     private func redraw() {
         guard timer == nil else { return }
-        button?.image = CapybaraIcon.image(turn: turn, shield: shield)
+        button?.image = style.image(turn: turn, shield: shield)
     }
 
     private func stop() {
         timer?.invalidate()
         timer = nil
         turn = facing ? 1 : 0
-        button?.image = CapybaraIcon.image(turn: turn, shield: shield)
+        button?.image = style.image(turn: turn, shield: shield)
     }
 
     /// Overshoots a little and settles back, so the turn has some life.

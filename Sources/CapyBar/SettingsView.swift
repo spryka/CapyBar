@@ -54,7 +54,7 @@ struct SettingsSection: View {
     /// macOS's own icons, which CapyBar can't hide, are set in System Settings.
     private var menuBarSettings: some View {
         SystemSettingsBlock(
-            title: SystemItems.title, subtitle: "Show or hide in System Settings", icons: SystemItems.icons,
+            title: SystemItems.title, subtitle: "Manage in System Settings", icons: SystemItems.icons,
             spokenName: "Menu Bar settings, \(SystemItems.title)", action: controller.openMenuBarSettings
         )
         .focusRing(controller.isFocused(.menuBarSettings))
@@ -86,7 +86,10 @@ struct SettingsSection: View {
         Card {
             ShortcutRow(controller: controller)
                 .keyboardFocus(controller.isFocused(.shortcut))
-            CardDivider(isHidden: controller.isFocused(.shortcut) || controller.isFocused(.showsNotRunningApps))
+            CardDivider(isHidden: controller.isFocused(.shortcut) || controller.isFocused(.menuBarIcon))
+            MenuBarIconRow(selection: $controller.menuBarIcon)
+                .keyboardFocus(controller.isFocused(.menuBarIcon))
+            CardDivider(isHidden: controller.isFocused(.menuBarIcon) || controller.isFocused(.showsNotRunningApps))
             SwitchRow("Keep apps that aren’t running", isOn: $controller.showsNotRunningApps)
                 .keyboardFocus(controller.isFocused(.showsNotRunningApps))
                 .help("Keep hidden apps that aren’t running in this panel, greyed out; click one to open it")
@@ -104,7 +107,7 @@ struct SettingsSection: View {
             OptionTile("VPN status", symbol: "checkmark.shield", isOn: $controller.showsVPNStatus)
                 .help(
                     """
-                    Add a shield to the capybara while a VPN is connected, and a row under the \
+                    Add a shield to the capybara icon while a VPN is connected, and a row under the \
                     icons that opens the VPN app’s menu. CapyBar reads this from macOS; nothing is sent.
                     """)
         case .checksForUpdates:
@@ -117,7 +120,7 @@ struct SettingsSection: View {
                     Check for a new version once a day: CapyBar downloads a small file from GitHub \
                     with the newest version number. Nothing about you or your apps is sent.
                     """)
-        case .shortcut, .showsNotRunningApps, .menuBarSettings, .loginItemsSettings:
+        case .shortcut, .menuBarIcon, .showsNotRunningApps, .menuBarSettings, .loginItemsSettings:
             EmptyView()
         }
     }
@@ -334,7 +337,7 @@ private struct TipsButton: View {
                 }
                 group("Right-click") {
                     tip("An app icon", "Same as in the menu bar")
-                    tip("The capybara", "Show All Icons and more")
+                    tip("The CapyBar icon", "Show All Icons and more")
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     note("Return or Space presses. Tab finishes the name you’re typing, then jumps to the next part.")
@@ -379,18 +382,19 @@ private struct TipsButton: View {
     }
 }
 
-/// The global shortcut, recorded in place like in System Settings: click the key box,
-/// press the keys. Escape cancels, Delete removes it.
+/// The global shortcut, recorded in place like in System Settings: click the keys,
+/// press new ones. Escape cancels, Delete removes it.
 private struct ShortcutRow: View {
     let controller: CubbyController
     @ViewState private var monitor: Any?
+    @ViewState private var isHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 Text("Keyboard shortcut")
                 Spacer(minLength: 8)
-                keyBox
+                keys
             }
             .frame(minHeight: SettingsMetrics.rowHeight)
             if let problem = controller.hotkeyProblem {
@@ -400,7 +404,7 @@ private struct ShortcutRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .help("Opens CapyBar from any app. Click the box, then press the keys.")
+        .help("Opens CapyBar from any app. Click on the right, then press the keys.")
         .onChange(of: controller.isRecordingHotkey) { _, isRecording in
             isRecording ? startRecording() : stopRecording()
         }
@@ -412,11 +416,9 @@ private struct ShortcutRow: View {
         }
     }
 
-    private var keyBox: some View {
-        HStack(spacing: 2) {
-            Text(title)
-                .foregroundStyle(controller.hotkey == nil || controller.isRecordingHotkey ? .secondary : .primary)
-                .lineLimit(1)
+    private var keys: some View {
+        HStack(spacing: 4) {
+            // Before the keys, so they stay at the right edge when it comes up.
             if controller.hotkey != nil, !controller.isRecordingHotkey {
                 Button {
                     controller.setHotkey(nil)
@@ -425,21 +427,26 @@ private struct ShortcutRow: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Remove shortcut")
-                .accessibilityLabel("Remove shortcut")
+                .opacity(isHovered ? 1 : 0)
+                .allowsHitTesting(isHovered)
+                .accessibilityHidden(true)
             }
+            Text(title)
+                .foregroundStyle(controller.hotkey == nil || controller.isRecordingHotkey ? .secondary : .primary)
+                .lineLimit(1)
         }
-        .padding(.horizontal, 6)
-        .frame(minWidth: 64, minHeight: 18)
-        .background(
-            RoundedRectangle(cornerRadius: 4)
-                .strokeBorder(controller.isRecordingHotkey ? Color.accentColor : Color.primary.opacity(0.15))
-        )
-        .contentShape(Rectangle())
+        .valuePlate(isHovered: isHovered, isActive: controller.isRecordingHotkey)
+        .onHover { isHovered = $0 }
         .onTapGesture { controller.isRecordingHotkey.toggle() }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Keyboard shortcut")
         .accessibilityValue(title)
         .accessibilityAddTraits(.isButton)
+        .accessibilityActions {
+            if controller.hotkey != nil {
+                Button("Remove shortcut") { controller.setHotkey(nil) }
+            }
+        }
     }
 
     private var title: String {
@@ -472,6 +479,55 @@ private struct ShortcutRow: View {
     private func stopRecording() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+    }
+}
+
+/// CapyBar's own icon in the menu bar. It is picked once, so the row shows only the one in
+/// use and a menu holds the rest.
+private struct MenuBarIconRow: View {
+    @Binding var selection: MenuBarIcon
+    @ViewState private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("CapyBar icon")
+            Spacer(minLength: 8)
+            Menu {
+                Picker("CapyBar icon", selection: $selection) {
+                    ForEach(MenuBarIcon.allCases, id: \.self) { icon in
+                        Label {
+                            Text(icon.name)
+                        } icon: {
+                            Image(nsImage: icon.image())
+                        }
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(nsImage: selection.image())
+                        .resizable()
+                        .scaledToFit()
+                        // Smaller than in the menu bar, for room inside the plate.
+                        .frame(height: 14)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .valuePlate(isHovered: isHovered)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .onHover { isHovered = $0 }
+            .focusable(false)
+            .accessibilityLabel("CapyBar icon")
+            .accessibilityValue(selection.name)
+        }
+        .frame(minHeight: SettingsMetrics.rowHeight)
+        .help("The icon CapyBar shows in the menu bar")
     }
 }
 
@@ -582,6 +638,9 @@ private enum SettingsMetrics {
     static let iconSize: CGFloat = 20
     /// A mini switch's frame, measured on macOS 27.
     static let switchWidth: CGFloat = 36
+    /// The plate behind a row's value (`valuePlate`).
+    static let plateHeight: CGFloat = 22
+    static let plateInset: CGFloat = 5
     /// Between a section title and its card.
     static let headerSpacing: CGFloat = 6
     /// Between sections, and above the footer.
@@ -673,6 +732,18 @@ extension View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    /// A row's value that can be clicked: plain, with a grey plate only under the pointer,
+    /// and outlined while it waits for keys (`isActive`). The plate, not the value, lines up
+    /// with the switches, so it keeps clear of the card's edge.
+    fileprivate func valuePlate(isHovered: Bool, isActive: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 5)
+        return padding(.horizontal, SettingsMetrics.plateInset)
+            .frame(minHeight: SettingsMetrics.plateHeight)
+            .background(Color.primary.opacity(isHovered ? SettingsMetrics.hoverFill : 0), in: shape)
+            .overlay { shape.strokeBorder(isActive ? Color.accentColor : .clear) }
+            .contentShape(shape)
     }
 
     /// The settings row the keyboard chose: the accent plate of a selected icon,

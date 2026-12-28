@@ -16,6 +16,7 @@ package final class Preferences {
         package static let iconless = "iconlessBundleIDs"
         package static let hotkey = "hotkey"
         package static let showsVPNStatus = "showsVPNStatus"
+        package static let menuBarIcon = "menuBarIcon"
         /// Entry key → `SwitchState` raw value: the switches CapyBar turned off.
         package static let switchLedger = "switchedOffEntries"
         package static let listBookmark = "allowListBookmark"
@@ -48,6 +49,13 @@ package final class Preferences {
     package var showsVPNStatus: Bool {
         get { defaults.bool(forKey: Key.showsVPNStatus) }
         set { defaults.set(newValue, forKey: Key.showsVPNStatus) }
+    }
+
+    /// The icon CapyBar wears in the menu bar. The capybara until the user picks another,
+    /// and for a value this version doesn't know.
+    package var menuBarIcon: MenuBarIcon {
+        get { defaults.string(forKey: Key.menuBarIcon).flatMap(MenuBarIcon.init(rawValue:)) ?? .capybara }
+        set { defaults.set(newValue.rawValue, forKey: Key.menuBarIcon) }
     }
 
     package var hidden: Set<String> {

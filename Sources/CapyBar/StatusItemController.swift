@@ -18,7 +18,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let controller: CubbyController
     private var lastClose = Date.distantPast
     private var outsideClicks: OutsideClickWatcher?
-    private var icon: CapybaraIconAnimator?
+    private var icon: MenuBarIconAnimator?
     /// The app that was in front when the panel opened gets the keyboard back on close.
     private var previousApp: NSRunningApplication?
     private var awaitingActivation = false
@@ -34,7 +34,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
         statusItem.autosaveName = "CapyBar"
         if let button = statusItem.button {
-            icon = CapybaraIconAnimator(button: button)
+            icon = MenuBarIconAnimator(button: button, style: controller.menuBarIcon)
             button.target = self
             button.action = #selector(clicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -78,6 +78,10 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
         controller.reopenPanel = { [weak self] in self?.showPanel() }
         controller.onHotkeyChange = { [weak self] in self?.updateToolTip() }
+        controller.onMenuBarIconChange = { [weak self] in
+            guard let self else { return }
+            icon?.style = self.controller.menuBarIcon
+        }
         controller.onVPNChange = { [weak self] in self?.statusChanged() }
         statusChanged()
         connectSearchField()
@@ -239,8 +243,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
     }
 
-    /// Hovering the capybara reminds of the shortcut, and says what the shield stands for
-    /// while it shows.
+    /// Hovering the icon reminds of the shortcut and names the connected VPN.
     private func updateToolTip() {
         let title = controller.hotkey.map { "CapyBar (\($0.displayString))" } ?? "CapyBar"
         statusItem.button?.toolTip = ([title] + statusLines).joined(separator: "\n")

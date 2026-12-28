@@ -47,6 +47,7 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
 - **Open hidden icons from the panel.** Click the capybara, then an icon, and its menu opens.
 - **Search from the keyboard.** Set a shortcut, type a few letters, press <kbd>Return</kbd>.
 - **See your VPN.** The capybara wears a small shield while a VPN is on.
+- **Pick its icon.** Keep the capybara, or switch to a chevron, a dot, an ellipsis or a grid in settings.
 
 <table>
   <tr>
