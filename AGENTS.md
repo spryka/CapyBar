@@ -55,7 +55,7 @@ scripts/bundle.sh                                                            # b
 - **Two grants.** Accessibility, and the one list file the user picks (Full Disk Access also works; never ask for it). No Screen Recording, no Input Monitoring. The global shortcut uses Carbon `RegisterEventHotKey`, which sees only its own combination.
 - **No network** except the opt-in update check (`version.json` from the latest GitHub release). No analytics, no accounts.
 - **Event-driven.** No repeating timers. React to app launches, wake, MenuBarAgent restarts, list-file changes and user actions. The exceptions: short polling while something the user opened is on screen (an icon's menu), one-shot rechecks after a hidden app launches, and the stall check 1.5 s after switching off. Never restart MenuBarAgent without the user's click: the whole menu bar blinks.
-- **One copy owns the switches and their record**, the one LaunchServices resolves. It may be in any folder except Downloads, the Trash or a translocated path; only a fresh download moves itself.
+- **One copy owns the switches and their record.** It may be in any folder except Downloads, the Trash or a translocated path; of two such copies, the one LaunchServices resolves (a copy that can't hide doesn't count). While two run, only the one that switched apps off may write, and only to restore. Only a fresh download moves itself.
 - **Tests never touch the real menu bar or the real list.** The list store, Accessibility and clicks are faked.
 - **No default global shortcut.** It would take a combination away from every app.
 - **MIT.** Never read or copy code from GPL projects (for example Ice, Thaw, Dimble). MIT or Apache-2.0 code is fine with attribution: a header comment in the file.

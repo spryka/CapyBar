@@ -434,8 +434,8 @@ final class CubbyController {
     let ownID: String
     /// Why this copy cannot hide, if it cannot (see `InstallLocation`).
     let installProblem: InstallLocation.Problem?
-    /// Only the installed copy that LaunchServices knows hides icons: one copy owns the
-    /// switches and their record, and a second one sharing the settings would fight it.
+    /// Only an installed copy hides icons, and of two the one LaunchServices resolves: one
+    /// copy owns the switches and their record, and a second one would fight it.
     var canHide: Bool { installProblem == nil }
 
     @ObservationIgnored private let prefs: Preferences
@@ -477,7 +477,7 @@ final class CubbyController {
     /// of what it switched off (see `MenuBarSwitches`).
     @ObservationIgnored private lazy var switches = MenuBarSwitches(
         store: ControlCenterListStore(), prefs: prefs, ownBundleID: ownID)
-    @ObservationIgnored private let switchOwnership = SwitchOwnership()
+    @ObservationIgnored private var switchOwnership = SwitchOwnership()
     /// The list's state as last read: whether CapyBar can hide, or which setup step is next.
     private(set) var listStatus: MenuBarSwitches.Status = .noList {
         // Apps sharing a switch fold into one row only while the list can be read.
@@ -556,18 +556,16 @@ final class CubbyController {
             guard !bundleID.isEmpty else { return nil }
             return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map(AppIdentity.canonicalPath)
         }
-        var problem = InstallLocation.problem(
-            bundlePath: AppIdentity.canonicalPath(own), resolvedPath: resolved(), folders: folders)
-        // After a move, LaunchServices may still point at the download or a leftover
-        // registration. Register this copy and look again if that path cannot hide.
-        if case .otherCopy(let path) = problem,
-            path.map({ !InstallLocation.isInstalled($0, folders: folders) }) ?? true
-        {
-            LSRegisterURL(own as CFURL, true)
-            problem = InstallLocation.problem(
+        func problem() -> InstallLocation.Problem? {
+            InstallLocation.problem(
                 bundlePath: AppIdentity.canonicalPath(own), resolvedPath: resolved(), folders: folders)
         }
-        return problem
+        let first = problem()
+        guard first == .otherCopy(nil) else { return first }
+        // LaunchServices knows no copy, for example right after a move: register this one
+        // and look again.
+        LSRegisterURL(own as CFURL, true)
+        return problem()
     }
 
     /// Why hiding is off because of where CapyBar runs. Kept apart from `notes`, which
@@ -723,7 +721,6 @@ final class CubbyController {
 
     func stop() {
         prepareToQuit()
-        switchOwnership.release()
         runningObservation?.invalidate()
         runningObservation = nil
         workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
@@ -1090,35 +1087,14 @@ final class CubbyController {
         }
     }
 
-    /// While another copy runs, this one neither hides nor restores during work: the two
-    /// would fight over the list and the record.
+    /// While another copy runs, this one hides nothing new: the two would fight over the
+    /// list and the record. Only the copy holding the switches may still restore them (see
+    /// `SwitchOwnership`).
     private var otherCopyRunning: Bool { !otherCopies.isEmpty }
-
-    /// Whether another running copy is the one that can hide (the installed one, which
-    /// LaunchServices finds): it keeps the record and restores it itself.
-    private var otherOwnerRunning: Bool {
-        guard
-            let resolved = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ownID)
-                .map(AppIdentity.canonicalPath)
-        else { return false }
-        return otherCopies.contains { copy in
-            guard let url = copy.bundleURL else { return false }
-            let path = AppIdentity.canonicalPath(url)
-            return path == resolved
-                && InstallLocation.problem(bundlePath: path, resolvedPath: resolved, folders: .current) == nil
-        }
-    }
-
-    private var isSelectedCopy: Bool {
-        guard canHide, let resolved = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ownID) else {
-            return false
-        }
-        return AppIdentity.canonicalPath(resolved) == AppIdentity.canonicalPath(Bundle.main.bundleURL)
-    }
 
     /// Only with full access: without it a hidden icon couldn't be opened from the panel,
     /// so after a revoke, or a grant for some apps only, every icon shows again.
-    private var wantsHiding: Bool { isTrusted && !isPaused && !isShuttingDown && isSelectedCopy }
+    private var wantsHiding: Bool { canHide && isTrusted && !isPaused && !isShuttingDown }
 
     /// Whether a recheck could change anything: something is to be hidden, or CapyBar has
     /// switches to put back (also in a copy that can't hide).
@@ -1142,34 +1118,21 @@ final class CubbyController {
     /// state (hidden, lent, paused, trust), so calling it again is always safe.
     private func apply(toggle: (id: String, hide: Bool)? = nil) {
         guard !isShuttingDown else { return }
-        let selected = isSelectedCopy
         let hasOtherCopy = otherCopyRunning
-        let hiding = selected && isTrusted && !isPaused
-        // A second copy can pause normal writes. The process holding the lock must
-        // still finish its own loan or restore switches when it stops hiding.
-        let needsRestore = switchOwnership.isHeld && (!hiding || (loan == nil && hasOutstandingLoans))
-        guard !hasOtherCopy || needsRestore else {
+        let hiding = wantsHiding
+        // A second copy pauses normal writes. The copy that switched the apps must still
+        // finish its own loan or restore the switches when it stops hiding.
+        let restoring = !hiding || (loan == nil && hasOutstandingLoans)
+        guard switchOwnership.claim(otherCopyRunning: hasOtherCopy, restoring: restoring) else {
             // Read only, so the panel shows the real reason, not a setup step.
             listStatus = switches.refreshStatus()
             if canHide { hidingProblem = "Another copy of CapyBar is running, so this one doesn’t hide icons." }
             return
         }
-        switch switchOwnership.acquire() {
-        case .acquired: break
-        case .busy:
-            listStatus = switches.refreshStatus()
-            hidingProblem = "Another copy of CapyBar is still putting its menu bar switches back."
-            return
-        case .failed:
-            listStatus = switches.refreshStatus()
-            hidingProblem = "Couldn’t claim the menu bar switches."
-            return
-        }
         var next = hidden
         let outcome = switches.reconcile(
-            hidden: &next, hiding: hiding, loan: selected && isTrusted && !hasOtherCopy ? loan : nil,
+            hidden: &next, hiding: hiding, loan: canHide && isTrusted && !hasOtherCopy ? loan : nil,
             toggle: hasOtherCopy ? nil : toggle, settingsActive: settingsActive)
-        if !selected, !hasOutstandingLoans, !switches.hasSwitchesOff { switchOwnership.release() }
         // A newly listed app or a fresh hide gets another chance after a missed icon.
         let recovered = clearIconless(outcome.covered.union(next.subtracting(hidden)))
         if hidden != next || recovered {
@@ -1206,15 +1169,11 @@ final class CubbyController {
     /// Switches back on everything CapyBar turned off: Quit, Uninstall. Apps the user
     /// switched back on in System Settings meanwhile leave the cubby, or the next launch
     /// would hide them again. True when nothing CapyBar turned off is left off.
-    /// The copy holding the lock must restore even if LaunchServices now selects a
-    /// different copy. A recovery launch can also restore after the owner has gone.
+    /// The copy that switched them restores them even while another one runs. A copy that
+    /// didn't leaves them to the other one, or restores them if it is the only one left.
     @discardableResult
     private func restoreSwitches() -> Bool {
-        switch switchOwnership.acquireForRestore(otherOwnerRunning: otherOwnerRunning) {
-        case .acquired: break
-        case .busy: return true
-        case .failed: return switches.ledger.isEmpty && !hasOutstandingLoans
-        }
+        guard switchOwnership.claim(otherCopyRunning: otherCopyRunning, restoring: true) else { return true }
         let (complete, letGo) = switches.restoreAll(intent: hidden, settingsActive: settingsActive)
         let shown = hidden.intersection(letGo)
         if !shown.isEmpty {

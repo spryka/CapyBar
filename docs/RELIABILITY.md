@@ -4,7 +4,7 @@ Hidden icons must stay hidden through the things a Mac does every day. CapyBar h
 
 The other direction matters as much: every switch CapyBar turned off must come back on when CapyBar stops hiding. Before each write CapyBar records what it is about to switch, in its own preferences, and it reconciles the list with that record at every launch.
 
-If two copies run, only one can hold the lock for the list and the record. A copy that already holds it returns any switch it temporarily enabled and restores its own switches even if macOS selects the other copy. The lock is released when the process exits, so it cannot block recovery after a crash.
+If two copies run, only the one that was running first changes the list and the record. While the other runs it hides nothing new, but it still returns any switch it temporarily enabled and restores its own switches when it quits. Once a copy is the only one running, it takes over, also after the other crashed.
 
 ## What CapyBar does
 
