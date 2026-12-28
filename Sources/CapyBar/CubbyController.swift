@@ -73,7 +73,7 @@ final class CubbyController {
     static let slowMenuRead: Duration = .milliseconds(300)
     @ObservationIgnored private var isPanelOpen = false
     var acceptsOpen: Bool { !isBusy && menuCopySession == nil }
-    /// A move to /Applications started from the panel is under way.
+    /// A move to Applications started from the panel is under way.
     private(set) var isMoving = false
     /// The last thing that happened, until the panel has shown it (see `PanelNotes`).
     private(set) var notes = PanelNotes()
@@ -434,9 +434,8 @@ final class CubbyController {
     let ownID: String
     /// Why this copy cannot hide, if it cannot (see `InstallLocation`).
     let installProblem: InstallLocation.Problem?
-    /// Only the copy in /Applications that LaunchServices knows hides icons: one copy owns
-    /// the switches and their record (a second one sharing the settings would fight it),
-    /// and a copy run from elsewhere may lose its grants.
+    /// Only the installed copy that LaunchServices knows hides icons: one copy owns the
+    /// switches and their record, and a second one sharing the settings would fight it.
     var canHide: Bool { installProblem == nil }
 
     @ObservationIgnored private let prefs: Preferences
@@ -552,16 +551,21 @@ final class CubbyController {
 
     private static func findInstallProblem(bundleID: String) -> InstallLocation.Problem? {
         let own = Bundle.main.bundleURL
+        let folders = InstallLocation.Folders.current
         func resolved() -> String? {
             guard !bundleID.isEmpty else { return nil }
             return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map(AppIdentity.canonicalPath)
         }
-        var problem = InstallLocation.problem(bundlePath: AppIdentity.canonicalPath(own), resolvedPath: resolved())
-        // Right after a move, LaunchServices may still point at the download's
-        // translocated view or at the trashed copy: register this copy and look again.
-        if case .otherCopy(let path) = problem, path.map(InstallLocation.isLeftover) ?? true {
+        var problem = InstallLocation.problem(
+            bundlePath: AppIdentity.canonicalPath(own), resolvedPath: resolved(), folders: folders)
+        // After a move, LaunchServices may still point at the download or a leftover
+        // registration. Register this copy and look again if that path cannot hide.
+        if case .otherCopy(let path) = problem,
+            path.map({ !InstallLocation.isInstalled($0, folders: folders) }) ?? true
+        {
             LSRegisterURL(own as CFURL, true)
-            problem = InstallLocation.problem(bundlePath: AppIdentity.canonicalPath(own), resolvedPath: resolved())
+            problem = InstallLocation.problem(
+                bundlePath: AppIdentity.canonicalPath(own), resolvedPath: resolved(), folders: folders)
         }
         return problem
     }
@@ -570,8 +574,8 @@ final class CubbyController {
     /// go once seen, so it never goes away while it holds.
     var installMessage: String? {
         switch installProblem {
-        case .outsideApplications:
-            return "To hide icons, CapyBar must run from the Applications folder."
+        case .notInstalled:
+            return "To hide icons, move CapyBar to the Applications folder."
         case .otherCopy(let path?):
             let folder = FileManager.default.displayName(atPath: (path as NSString).deletingLastPathComponent)
             return "Another copy of CapyBar, in \(folder), stops this one from hiding icons. "
@@ -585,7 +589,7 @@ final class CubbyController {
 
     /// The panel offers the move a downloaded copy makes by itself at launch.
     var canMoveToApplications: Bool {
-        installProblem == .outsideApplications && AppMover.canMove(bundleID: ownID) && !isMoving
+        installProblem == .notInstalled && AppMover.canMove(bundleID: ownID) && !isMoving
     }
 
     // MARK: - Lifecycle
@@ -596,8 +600,8 @@ final class CubbyController {
         // Safe mode: hold Option while launching to start with everything visible. Every
         // switch CapyBar turned off goes back on.
         if NSEvent.modifierFlags.contains(.option) { isPaused = true }
-        // A copy outside /Applications is a build being tried out: don't make it a
-        // login item.
+        // Not from Downloads, or while another copy is the installed one: the login item
+        // would point at the wrong copy.
         if canHide, !prefs.loginItemOffered {
             prefs.loginItemOffered = true
             setOpensAtLogin(true)
@@ -690,8 +694,8 @@ final class CubbyController {
         return ContinuousClock.now - left < Self.settingsGrace
     }
 
-    /// The panel's button for a copy outside /Applications that did not move itself at
-    /// launch. On success CapyBar quits and the moved copy starts.
+    /// The panel's button for a copy in Downloads that did not move itself at launch. On
+    /// success CapyBar quits and the moved copy starts.
     func moveToApplications() {
         guard canMoveToApplications else { return }
         isMoving = true
@@ -1090,8 +1094,8 @@ final class CubbyController {
     /// would fight over the list and the record.
     private var otherCopyRunning: Bool { !otherCopies.isEmpty }
 
-    /// Whether another running copy is the one that can hide (in /Applications, where
-    /// LaunchServices finds CapyBar): it keeps the record and restores it itself.
+    /// Whether another running copy is the one that can hide (the installed one, which
+    /// LaunchServices finds): it keeps the record and restores it itself.
     private var otherOwnerRunning: Bool {
         guard
             let resolved = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ownID)
@@ -1100,7 +1104,8 @@ final class CubbyController {
         return otherCopies.contains { copy in
             guard let url = copy.bundleURL else { return false }
             let path = AppIdentity.canonicalPath(url)
-            return path == resolved && InstallLocation.problem(bundlePath: path, resolvedPath: resolved) == nil
+            return path == resolved
+                && InstallLocation.problem(bundlePath: path, resolvedPath: resolved, folders: .current) == nil
         }
     }
 

@@ -17,8 +17,8 @@
 # by CAPYBAR_NOTARY_PROFILE (default capybar-notary), looked up in CAPYBAR_KEYCHAIN if
 # set (created with `xcrun notarytool store-credentials`).
 #
-# /Applications matters: one copy owns the switches in the menu bar list and their
-# record, so CapyBar hides icons only from there (InstallLocation.swift).
+# One copy owns the switches in the menu bar list and their record: the one
+# LaunchServices finds (InstallLocation.swift). So a build here is unregistered.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -102,7 +102,7 @@ else
     --options runtime --timestamp "$APP"
 fi
 codesign --verify --strict "$APP"
-# Keep LaunchServices pointing at the /Applications copy only (see the note above).
+# Keep LaunchServices pointing at the installed copy only (see the note above).
 "$LSREGISTER" -u "$APP" >/dev/null 2>&1 || true
 TEAM="$(team_id "$APP")"
 echo "Built $APP ($VERSION, build $BUILD), signed $( [[ -n "$TEAM" ]] && echo "by team $TEAM" || echo ad-hoc)"

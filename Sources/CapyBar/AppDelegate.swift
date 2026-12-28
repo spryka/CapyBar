@@ -10,10 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         quitOnSignals()
-        // Opened straight from Downloads: CapyBar can hide nothing from there, so it
-        // moves itself into Applications and starts again from there, no questions asked.
+        // Install a fresh download or reopen a translocated copy from its original path.
         var moveFailure: String?
-        if AppMover.isDownloadedCopy(bundleID: controller.ownID) {
+        if AppMover.shouldInstallAtLaunch(bundleID: controller.ownID) {
             guard let failure = AppMover.moveAndRelaunch(bundleID: controller.ownID) else {
                 NSApp.terminate(nil)
                 return

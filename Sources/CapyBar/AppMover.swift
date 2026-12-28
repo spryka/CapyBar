@@ -5,8 +5,8 @@ import os
 
 private let logger = Log.logger("install")
 
-/// Moves CapyBar into /Applications and reopens it from there, so that a copy opened
-/// from Downloads works without the user doing anything (see `InstallLocation`).
+/// Moves CapyBar out of Downloads and reopens it from its new place, so that a fresh
+/// download works without the user doing anything (see `InstallLocation`).
 @MainActor
 enum AppMover {
 
@@ -18,12 +18,12 @@ enum AppMover {
         var message: String {
             switch self {
             case .otherApp:
-                "Couldn’t move CapyBar to Applications: another app named CapyBar is already there."
+                "Couldn’t install CapyBar: another app named CapyBar is already in Applications."
             case .notWritable:
-                "Couldn’t move CapyBar to Applications: macOS didn’t allow it. "
+                "Couldn’t install CapyBar: macOS didn’t allow it. "
                     + "Drag CapyBar into Applications in Finder and open it from there."
             case .failed(let details):
-                "Couldn’t move CapyBar to Applications: \(details)"
+                "Couldn’t install CapyBar: \(details)"
             }
         }
     }
@@ -37,27 +37,60 @@ enum AppMover {
         !bundleID.isEmpty && Bundle.main.bundleURL.pathExtension == "app"
     }
 
-    /// A copy opened straight from Downloads, which `moveAndRelaunch` should handle at launch.
-    static func isDownloadedCopy(bundleID: String) -> Bool {
+    /// A fresh download to install, or a translocated copy to reopen from its own path.
+    static func shouldInstallAtLaunch(bundleID: String) -> Bool {
+        guard canMove(bundleID: bundleID) else { return false }
         let running = Bundle.main.bundleURL
-        return canMove(bundleID: bundleID)
-            && InstallLocation.shouldMoveAutomatically(
-                bundlePath: running.path, isQuarantined: isQuarantined(originalURL(of: running)))
+        let source = originalURL(of: running)
+        return InstallLocation.shouldMoveAutomatically(
+            bundlePath: AppIdentity.canonicalPath(running), source: AppIdentity.canonicalPath(source),
+            isQuarantined: isQuarantined(source), folders: .current)
     }
 
-    /// Installs this copy as /Applications/CapyBar.app (replacing an older CapyBar there),
-    /// moves the download to the Trash and starts the installed copy once this process
-    /// has quit. An installed copy that is as new or newer is kept and started instead.
+    /// Installs this copy as /Applications/CapyBar.app, or over the older CapyBar it updates
+    /// wherever that is, moves the download to the Trash and starts the installed copy once
+    /// this process has quit. An installed copy that is as new or newer is kept and started
+    /// instead.
     /// Returns nil on success: the caller must quit right away.
     static func moveAndRelaunch(bundleID: String) -> Failure? {
         guard canMove(bundleID: bundleID) else { return .failed("this copy isn’t an app bundle.") }
         let running = Bundle.main.bundleURL
         let source = originalURL(of: running)
-        let destination = URL(fileURLWithPath: InstallLocation.installedPath)
+        let folders = InstallLocation.Folders.current
+        let workspace = NSWorkspace.shared
         let fm = FileManager.default
+        let path = InstallLocation.destination(
+            source: AppIdentity.canonicalPath(source),
+            preferredCopy: workspace.urlForApplication(withBundleIdentifier: bundleID)?.path,
+            registeredCopies: workspace.urlsForApplications(withBundleIdentifier: bundleID).map(\.path),
+            folders: folders
+        ) { path in
+            let candidate = URL(fileURLWithPath: path)
+            return (try? fm.destinationOfSymbolicLink(atPath: path)) == nil
+                && InstallLocation.isInstalled(AppIdentity.canonicalPath(candidate), folders: folders)
+                && !AppIdentity.isSameFile(source, candidate)
+                && Bundle(url: candidate)?.bundleIdentifier == bundleID
+        }
+        let destination = URL(fileURLWithPath: path)
 
         if (try? fm.destinationOfSymbolicLink(atPath: destination.path)) != nil {
             return .failed("\(destination.path) is a link.")
+        }
+        if AppIdentity.isSameFile(source, destination) {
+            // Already in its place, only translocated: take the flag off, or the next
+            // launch would be translocated as well.
+            guard InstallLocation.isInstalled(AppIdentity.canonicalPath(destination), folders: folders) else {
+                return .failed("the destination points to the download.")
+            }
+            guard isSameCode(as: destination) else {
+                return .failed("the app changed while CapyBar was running.")
+            }
+            removeQuarantine(destination)
+            guard !isQuarantined(destination) else { return .notWritable }
+            runLSRegister(["-u", running.path])
+            LSRegisterURL(destination as CFURL, true)
+            logger.info("already installed, relaunching without translocation")
+            return relaunch(destination) ? nil : .failed("couldn’t reopen it. Quit it and open it again.")
         }
         let installed = fm.fileExists(atPath: destination.path) ? Bundle(url: destination) : nil
         if fm.fileExists(atPath: destination.path), installed?.bundleIdentifier != bundleID {
@@ -70,8 +103,8 @@ enum AppMover {
         {
             // An older or the same download opened again: never downgrade.
             logger.info("installed copy is as new or newer, switching to it")
-            forget(source, running)
-            return relaunch(destination) ? nil : .failed("couldn’t open the copy in Applications.")
+            forget(source, running: running, keeping: destination)
+            return relaunch(destination) ? nil : .failed("couldn’t open the installed copy.")
         }
 
         // Copy and check everything before touching the installed copy, so a failure
@@ -97,9 +130,13 @@ enum AppMover {
         // Gatekeeper would translocate the installed copy again.
         removeQuarantine(staged)
 
-        // An update opened while the old version runs: quit the old one, or `open`
-        // would bring it forward instead of starting the new copy.
-        let quitOld = quitOtherCopies(bundleID: bundleID)
+        // Give the old copy time to return its switches. If it needs a response to a
+        // Quit alert, keep the download available so the user can try again.
+        let others = otherCopies(bundleID: bundleID)
+        guard quitOtherCopies(others) else {
+            try? fm.removeItem(at: staged)
+            return .failed("quit the other copy of CapyBar, then open the download again.")
+        }
         do {
             if installed != nil {
                 _ = try fm.replaceItemAt(destination, withItemAt: staged, options: .usingNewMetadataOnly)
@@ -108,15 +145,17 @@ enum AppMover {
             }
         } catch {
             try? fm.removeItem(at: staged)
-            if quitOld { NSWorkspace.shared.openApplication(at: destination, configuration: .init()) }
+            if !others.isEmpty, installed != nil {
+                workspace.openApplication(at: destination, configuration: .init())
+            }
             return failure(error)
         }
 
-        forget(source, running)
+        forget(source, running: running, keeping: destination)
         LSRegisterURL(destination as CFURL, true)
         logger.info("installed at \(destination.path, privacy: .public), relaunching")
         guard relaunch(destination) else {
-            return .failed("CapyBar is there now, but couldn’t reopen. Quit it and open it from Applications.")
+            return .failed("it is in place now, but couldn’t reopen. Quit it and open it from \(destination.path).")
         }
         return nil
     }
@@ -137,10 +176,11 @@ enum AppMover {
 
     /// Only the installed copy that LaunchServices resolves can hide icons. Unregister
     /// the download and its translocated copy before trashing the download.
-    private static func forget(_ source: URL, _ running: URL) {
+    private static func forget(_ source: URL, running: URL, keeping destination: URL) {
+        guard !AppIdentity.isSameFile(source, destination) else { return }
         runLSRegister(["-u", source.path])
         if running != source { runLSRegister(["-u", running.path]) }
-        if !InstallLocation.isInApplications(source.path) {
+        if !InstallLocation.isInstalled(AppIdentity.canonicalPath(source), folders: .current) {
             try? FileManager.default.trashItem(at: source, resultingItemURL: nil)
         }
     }
@@ -175,19 +215,19 @@ enum AppMover {
         return info[kSecCodeInfoUnique as String] as? Data
     }
 
-    /// Returns whether any other copy was running.
-    private static func quitOtherCopies(bundleID: String) -> Bool {
+    private static func otherCopies(bundleID: String) -> [NSRunningApplication] {
         let me = ProcessInfo.processInfo.processIdentifier
-        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             .filter { $0.processIdentifier != me }
-        guard !others.isEmpty else { return false }
+    }
+
+    private static func quitOtherCopies(_ others: [NSRunningApplication]) -> Bool {
         others.forEach { $0.terminate() }
         let deadline = Date().addingTimeInterval(3)
         while others.contains(where: { !$0.isTerminated }), Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
-        others.filter { !$0.isTerminated }.forEach { $0.forceTerminate() }
-        return true
+        return others.allSatisfy(\.isTerminated)
     }
 
     private static func isQuarantined(_ url: URL) -> Bool {
