@@ -567,7 +567,7 @@ func keyboardTests() {
     section("Keyboard: a second row of tiles under the card")
     do {
         var nav = navigator()
-        // Like settings: an app, three tiles, a card of two rows, then two buttons side by side.
+        // An app, three tiles, a card of two rows, then two buttons side by side.
         let rows = ["a1", "t1", "t2", "t3", "r1", "r2", "s1", "s2"]
         nav.setZones([.icons, .settings, .settingsRows], rows: rows, tiles: [1..<4, 6..<8])
         tabIntoSettings(&nav)
@@ -603,6 +603,25 @@ func keyboardTests() {
         tabIntoSettings(&nav)
         for _ in 0..<5 { _ = nav.handle(.down) }
         check(nav.rowID == "s1", "after the panel closed, the first button again")
+
+        // Like settings: a block alone, three tiles, a card, then a block alone at the end.
+        var settings = navigator()
+        settings.setZones(
+            [.icons, .settings, .settingsRows], rows: ["a1", "m", "t1", "t2", "t3", "r1", "r2", "l"],
+            tiles: [1..<2, 2..<5, 7..<8])
+        tabIntoSettings(&settings)
+        var stops = [settings.rowID]
+        for _ in 0..<4 {
+            _ = settings.handle(.tab)
+            stops.append(settings.rowID)
+        }
+        check(stops == ["a1", "m", "t1", "r1", "l"], "Tab stops at each block, the tiles and the card")
+        var ups = [settings.rowID]
+        for _ in 0..<5 {
+            _ = settings.handle(.up)
+            ups.append(settings.rowID)
+        }
+        check(ups == ["l", "r2", "r1", "t1", "m", "a1"], "↑ goes through the blocks like through rows")
 
         // Two rows of tiles one right under the other.
         var stacked = navigator()

@@ -1,6 +1,7 @@
 import AppKit
 import CapyBarCore
 import Observation
+import ServiceManagement
 import os
 
 private let logger = Log.logger("controller")
@@ -89,9 +90,7 @@ final class CubbyController {
     }
     var isTrusted: Bool { accessSetup.grant == .allApps }
     var isAddingAccess: Bool { accessSetup.isPinned }
-    /// On while registered, also when macOS still waits for the user's approval.
-    private(set) var opensAtLogin = false
-    private(set) var loginItemNeedsApproval = false
+    private var loginItemStatus = SMAppService.Status.notRegistered
 
     /// Nothing was remembered before this launch.
     let isFirstRun: Bool
@@ -139,6 +138,17 @@ final class CubbyController {
         }
     }
 
+    var menuBarIcon: MenuBarIcon {
+        didSet {
+            guard menuBarIcon != oldValue else { return }
+            prefs.menuBarIcon = menuBarIcon
+            onMenuBarIconChange?()
+        }
+    }
+
+    /// Called when `menuBarIcon` changes, so the status item can redraw itself.
+    @ObservationIgnored var onMenuBarIconChange: (() -> Void)?
+
     /// The VPN to show; nil when none is set up or showing it is off.
     private(set) var vpn: VPNStatus?
     /// Called when `vpn` changes, so the status item can redraw the capybara.
@@ -150,18 +160,16 @@ final class CubbyController {
     /// The settings' own switches and links, in the order drawn under the apps, for the
     /// keyboard.
     enum OptionRow: String, CaseIterable {
+        /// The block that opens System Settings › Menu Bar, under the apps.
+        case menuBarSettings
         /// The tiles, left to right, then the card's rows.
-        case hideNewApps, vpnStatus, checksForUpdates, shortcut, showsNotRunningApps, openAtLogin
-        /// The link to Login Items, only while macOS waits for the user's approval.
-        case loginApproval
-        /// The buttons to System Settings under the card, left to right.
-        case menuBarSettings, loginItemsSettings
+        case hideNewApps, vpnStatus, checksForUpdates, shortcut, menuBarIcon, showsNotRunningApps
+        /// The block that opens System Settings › Login Items, under the card.
+        case loginItemsSettings
 
-        /// The tiles, which `allCases` lists first. Three fit the panel's width.
+        /// The tiles, which `allCases` lists right after `menuBarSettings`. Three fit the
+        /// panel's width.
         static let tiles: [OptionRow] = [.hideNewApps, .vpnStatus, .checksForUpdates]
-        /// The buttons to System Settings, which `allCases` lists last, side by side like
-        /// the tiles.
-        static let systemSettings: [OptionRow] = [.menuBarSettings, .loginItemsSettings]
 
         /// The row's ID among the settings rows. A bundle ID holds only letters, digits,
         /// "-" and ".", so the "#" keeps an app named like an option from sharing its ID.
@@ -224,24 +232,22 @@ final class CubbyController {
         return PanelNavigator.zones(for: shown)
     }
 
-    /// The settings' rows, by ID, in the order drawn: the apps (bundle IDs), then the
-    /// tiles and the card under them (`OptionRow.rowID`).
+    /// The settings' rows, by ID, in the order drawn: the apps (bundle IDs), then
+    /// the block under them, the tiles and the rest (`OptionRow.rowID`).
     private var settingsRows: [String] {
-        appEntries.map(\.bundleID)
-            + OptionRow.allCases.filter { $0 != .loginApproval || loginItemNeedsApproval }.map(\.rowID)
+        appEntries.map(\.bundleID) + OptionRow.allCases.map(\.rowID)
     }
 
-    /// Where in `settingsRows` rows sit side by side: the tiles right after the apps, and
-    /// the buttons to System Settings at the end.
+    /// The rows of tiles in `settingsRows`. The blocks that open System Settings, before the
+    /// tiles and at the end, are rows of one, so that Tab stops at each.
     private func settingsTiles(in rows: [String]) -> [Range<Int>] {
-        assert(OptionRow.allCases.starts(with: OptionRow.tiles), "The tiles come first in OptionRow")
         assert(
-            OptionRow.allCases.reversed().starts(with: OptionRow.systemSettings.reversed()),
-            "The System Settings buttons come last in OptionRow")
-        return [
-            appEntries.count..<(appEntries.count + OptionRow.tiles.count),
-            (rows.count - OptionRow.systemSettings.count)..<rows.count,
-        ]
+            OptionRow.allCases.starts(with: [.menuBarSettings] + OptionRow.tiles),
+            "The Menu Bar block, then the tiles come first in OptionRow")
+        assert(OptionRow.allCases.last == .loginItemsSettings, "The Login Items block comes last in OptionRow")
+        let menuBar = appEntries.count
+        let firstTile = menuBar + 1
+        return [menuBar..<firstTile, firstTile..<(firstTile + OptionRow.tiles.count), (rows.count - 1)..<rows.count]
     }
 
     /// A key-down while the panel is open, already translated (`PanelKeyRoute`). Returns
@@ -291,17 +297,17 @@ final class CubbyController {
         }
     }
 
-    /// Return or Space on a settings row: flips its switch, records the shortcut, or opens
-    /// System Settings.
+    /// Return or Space on a settings row: flips its switch, records the shortcut, picks the
+    /// next icon, or opens System Settings.
     private func pressSettingsRow(_ id: String) {
         switch OptionRow(rowID: id) {
         case .hideNewApps: hideNewApps.toggle()
         case .showsNotRunningApps: showsNotRunningApps.toggle()
         case .shortcut: isRecordingHotkey = true
+        case .menuBarIcon: menuBarIcon = menuBarIcon.next
         case .vpnStatus: showsVPNStatus.toggle()
-        case .openAtLogin: if canHide { setOpensAtLogin(!opensAtLogin) }
         case .checksForUpdates: Updater.shared.checksAutomatically.toggle()
-        case .loginApproval, .loginItemsSettings: LoginItem.openSystemSettings()
+        case .loginItemsSettings: openLoginItemsSettings()
         case .menuBarSettings: openMenuBarSettings()
         case nil:
             guard appEntries.contains(where: { $0.bundleID == id }) else { return }
@@ -544,6 +550,7 @@ final class CubbyController {
         hideNewApps = prefs.hideNewApps
         showsNotRunningApps = prefs.showsNotRunningApps
         showsVPNStatus = prefs.showsVPNStatus
+        menuBarIcon = prefs.menuBarIcon
         hotkey = prefs.hotkey
         ownID = Bundle.main.bundleIdentifier ?? ""
         installProblem = Self.findInstallProblem(bundleID: ownID)
@@ -602,7 +609,7 @@ final class CubbyController {
         // would point at the wrong copy.
         if canHide, !prefs.loginItemOffered {
             prefs.loginItemOffered = true
-            setOpensAtLogin(true)
+            addLoginItem()
         } else {
             refreshLoginItem()
         }
@@ -1013,21 +1020,32 @@ final class CubbyController {
 
     // MARK: - Open at Login
 
-    func setOpensAtLogin(_ isOn: Bool) {
-        if let error = LoginItem.set(isOn) {
-            notes.post(.general("Couldn’t change Open at Login: \(error)"))
+    private func addLoginItem() {
+        if let error = LoginItem.set(true) {
+            notes.post(.general("Couldn’t turn on Open at Login: \(error)"))
         }
         refreshLoginItem()
     }
 
-    /// The user can change it in System Settings too, so it is re-read when the panel opens.
+    /// CapyBar is not in Login Items, and this copy may be added.
+    var canAddLoginItem: Bool { canHide && loginItemStatus != .enabled && !loginItemNeedsApproval }
+    /// CapyBar is in Login Items, but macOS still waits for the user to allow it.
+    var loginItemNeedsApproval: Bool { loginItemStatus == .requiresApproval }
+
+    /// System Settings at Login Items. An app that isn't listed there has no switch to turn
+    /// on, so a missing CapyBar is added first, as the block then says.
+    func openLoginItemsSettings() {
+        // The user may have changed the list since the panel opened.
+        let offeredToAdd = canAddLoginItem
+        refreshLoginItem()
+        if offeredToAdd && canAddLoginItem { addLoginItem() }
+        LoginItem.openSystemSettings()
+    }
+
+    /// The user changes it in System Settings, so it is re-read when the panel opens.
     func refreshLoginItem() {
         let status = LoginItem.status
-        let isOn = status == .enabled || status == .requiresApproval
-        if opensAtLogin != isOn { opensAtLogin = isOn }
-        if loginItemNeedsApproval != (status == .requiresApproval) {
-            loginItemNeedsApproval = status == .requiresApproval
-        }
+        if loginItemStatus != status { loginItemStatus = status }
     }
 
     /// Every switch CapyBar turned off goes back on first: removing the settings drops

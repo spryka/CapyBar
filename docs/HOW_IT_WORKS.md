@@ -81,7 +81,7 @@ The panel shows app icons, not captures of the menu bar glyphs, so CapyBar never
 
 ## VPN
 
-CapyBar reads VPNs from the System Configuration dynamic store: configd reports every change to the network keys CapyBar reads, and each VPN service reports its own status, so nothing polls, nothing is sent anywhere and no permission is needed. A VPN that System Settings reports as connected counts first. Otherwise a tunnel counts once it carries the default route or has a real IPv4 address, since macOS keeps idle tunnels of its own (iCloud Private Relay and the like). While one is connected, the capybara shows a shield. The panel's VPN row opens the VPN app's menu like any hidden icon; the app is found from its Network Extension's bundle ID. With no VPN connected, the row shows the first one whose app is installed, as off. **VPN status** in settings turns both off.
+CapyBar reads VPNs from the System Configuration dynamic store: configd reports every change to the network keys CapyBar reads, and each VPN service reports its own status, so nothing polls, nothing is sent anywhere and no permission is needed. A VPN that System Settings reports as connected counts first. Otherwise a tunnel counts once it carries the default route or has a real IPv4 address, since macOS keeps idle tunnels of its own (iCloud Private Relay and the like). While one is connected, the capybara icon shows a shield. The panel's VPN row opens the VPN app's menu like any hidden icon; the app is found from its Network Extension's bundle ID. With no VPN connected, the row shows the first one whose app is installed, as off. **VPN status** in settings turns both off.
 
 ## Shortcut and search
 

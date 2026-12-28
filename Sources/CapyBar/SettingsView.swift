@@ -1,6 +1,8 @@
 import AppKit
 import CapyBarCore
+import IOKit.ps
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsSection: View {
     @Bindable var controller: CubbyController
@@ -10,30 +12,31 @@ struct SettingsSection: View {
     private static let maxListHeight = 10.5 * SettingsMetrics.rowHeight
 
     /// One page, in the order the keyboard goes: the apps, which are what people come
-    /// here for, then the switches they come back to as tiles that show their state
-    /// (like Control Center), then the rest in a card of rows. The page is as tall as its
-    /// content, so a short app list leaves no gap above the version line, and it grows
-    /// downwards, so the gear stays under the pointer. The order matches
-    /// `CubbyController.settingsRows`.
+    /// here for, then macOS's own icons, then the switches they come back to as tiles
+    /// that show their state (like Control Center), then the rest in a card of rows, then
+    /// Login Items. The page is as tall as its content, so a short app list leaves no gap
+    /// above the version line, and it grows downwards, so the gear stays under the pointer.
+    /// The order matches `CubbyController.settingsRows`.
     var body: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
             apps
+            menuBarSettings
             // No title on screen: the tiles and the card say what they are. VoiceOver
             // still hears where the app list ends and the options begin.
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
                 HStack(spacing: SettingsMetrics.tileSpacing) {
                     ForEach(CubbyController.OptionRow.tiles, id: \.self) { row in
                         tile(row)
-                            .focusRing(controller.isFocused(row), cornerRadius: SettingsMetrics.cornerRadius)
+                            .focusRing(controller.isFocused(row))
                     }
                 }
                 moreOptions
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Options")
-            // What macOS itself decides about the menu bar and about starting at login,
-            // one click away: the last block, after CapyBar's own options.
-            systemSettings
+            // Whether CapyBar opens at login is macOS's own switch: this opens the page that
+            // changes it, and adds CapyBar there if it is missing.
+            loginItems
             HStack {
                 HStack(spacing: 4) {
                     VersionLabel(showsUpdate: false)
@@ -48,47 +51,48 @@ struct SettingsSection: View {
         .controlSize(.small)
     }
 
-    private var systemSettings: some View {
-        HStack(spacing: SettingsMetrics.tileSpacing) {
-            SystemSettingsButton("Menu Bar", symbol: "switch.2") {
-                controller.openMenuBarSettings()
-            }
-            .focusRing(controller.isFocused(.menuBarSettings), cornerRadius: SettingsMetrics.cornerRadius)
-            .help("Open Menu Bar settings. Apps CapyBar hides are switched off there while it runs.")
-            SystemSettingsButton("Login Items", symbol: "list.bullet") {
-                LoginItem.openSystemSettings()
-            }
-            .focusRing(controller.isFocused(.loginItemsSettings), cornerRadius: SettingsMetrics.cornerRadius)
-            .help("Open Login Items settings, where macOS lists what starts at login")
-        }
+    /// macOS's own icons, which CapyBar can't hide, are set in System Settings.
+    private var menuBarSettings: some View {
+        SystemSettingsBlock(
+            title: SystemItems.title, subtitle: "Manage in System Settings", icons: SystemItems.icons,
+            spokenName: "Menu Bar settings, \(SystemItems.title)", action: controller.openMenuBarSettings
+        )
+        .focusRing(controller.isFocused(.menuBarSettings))
+        .help("Open Menu Bar settings. Apps CapyBar hides are switched off there while it runs.")
+    }
+
+    private var loginItems: some View {
+        SystemSettingsBlock(
+            title: "Login Items", subtitle: loginItemsSubtitle, icons: SystemItems.loginItemsIcons,
+            spokenName: "Login Items settings", action: controller.openLoginItemsSettings
+        )
+        .focusRing(controller.isFocused(.loginItemsSettings))
+        .help(
+            controller.installMessage
+                ?? (controller.canAddLoginItem
+                    ? "Add CapyBar to Login Items, so hidden icons stay hidden after a restart"
+                    : "Open Login Items settings, where you choose whether CapyBar opens at login"))
+    }
+
+    /// What the page is for. CapyBar itself comes up only when it won't open at login, and
+    /// not for a copy that can't hide: it is the wrong one to open.
+    private var loginItemsSubtitle: String {
+        if controller.canAddLoginItem { return "Open CapyBar at login" }
+        if controller.canHide && controller.loginItemNeedsApproval { return "Allow CapyBar to open at login" }
+        return "Choose which apps open at login"
     }
 
     private var moreOptions: some View {
         Card {
             ShortcutRow(controller: controller)
                 .keyboardFocus(controller.isFocused(.shortcut))
-            CardDivider(isHidden: controller.isFocused(.shortcut) || controller.isFocused(.showsNotRunningApps))
+            CardDivider(isHidden: controller.isFocused(.shortcut) || controller.isFocused(.menuBarIcon))
+            MenuBarIconRow(selection: $controller.menuBarIcon)
+                .keyboardFocus(controller.isFocused(.menuBarIcon))
+            CardDivider(isHidden: controller.isFocused(.menuBarIcon) || controller.isFocused(.showsNotRunningApps))
             SwitchRow("Keep apps that aren’t running", isOn: $controller.showsNotRunningApps)
                 .keyboardFocus(controller.isFocused(.showsNotRunningApps))
                 .help("Keep hidden apps that aren’t running in this panel, greyed out; click one to open it")
-            CardDivider(isHidden: controller.isFocused(.showsNotRunningApps) || controller.isFocused(.openAtLogin))
-            SwitchRow("Open at login", isOn: openAtLogin)
-                .keyboardFocus(controller.isFocused(.openAtLogin))
-                .disabled(!controller.canHide)
-                .help(
-                    controller.installMessage
-                        ?? "Start CapyBar when you log in, so hidden icons stay hidden after a restart")
-            if controller.loginItemNeedsApproval {
-                HStack(spacing: 4) {
-                    Text("Allow CapyBar in Login Items to finish.")
-                        .foregroundStyle(.secondary)
-                    Button("Open Settings…") { LoginItem.openSystemSettings() }
-                        .buttonStyle(.link)
-                }
-                .font(.caption)
-                .padding(.vertical, 4)
-                .keyboardFocus(controller.isFocused(.loginApproval))
-            }
         }
     }
 
@@ -103,7 +107,7 @@ struct SettingsSection: View {
             OptionTile("VPN status", symbol: "checkmark.shield", isOn: $controller.showsVPNStatus)
                 .help(
                     """
-                    Add a shield to the capybara while a VPN is connected, and a row under the \
+                    Add a shield to the capybara icon while a VPN is connected, and a row under the \
                     icons that opens the VPN app’s menu. CapyBar reads this from macOS; nothing is sent.
                     """)
         case .checksForUpdates:
@@ -116,16 +120,9 @@ struct SettingsSection: View {
                     Check for a new version once a day: CapyBar downloads a small file from GitHub \
                     with the newest version number. Nothing about you or your apps is sent.
                     """)
-        case .shortcut, .showsNotRunningApps, .openAtLogin, .loginApproval, .menuBarSettings, .loginItemsSettings:
+        case .shortcut, .menuBarIcon, .showsNotRunningApps, .menuBarSettings, .loginItemsSettings:
             EmptyView()
         }
-    }
-
-    private var openAtLogin: Binding<Bool> {
-        Binding(
-            get: { controller.opensAtLogin },
-            set: { controller.setOpensAtLogin($0) }
-        )
     }
 
     private var checksForUpdates: Binding<Bool> {
@@ -215,7 +212,6 @@ private struct AppRow: View {
     let isFocused: Bool
 
     private static let handleWidth: CGFloat = 12
-    private static let iconSize: CGFloat = 20
     private static let spacing: CGFloat = 8
 
     var body: some View {
@@ -226,7 +222,7 @@ private struct AppRow: View {
                 .foregroundStyle(.tertiary)
                 .frame(width: Self.handleWidth)
                 .help("Drag to reorder")
-            ItemIcon(icon: entry.icon, isRunning: entry.isRunning, size: Self.iconSize)
+            ItemIcon(icon: entry.icon, isRunning: entry.isRunning, size: SettingsMetrics.iconSize)
             Text(entry.name)
                 .lineLimit(1)
                 .foregroundStyle(entry.isRunning ? .primary : .secondary)
@@ -244,7 +240,7 @@ private struct AppRow: View {
         // lists with icons, and moves with its row while dragging.
         .overlay(alignment: .top) {
             if showsSeparator {
-                Divider().padding(.leading, Self.handleWidth + Self.iconSize + 2 * Self.spacing)
+                Divider().padding(.leading, Self.handleWidth + SettingsMetrics.iconSize + 2 * Self.spacing)
             }
         }
         .listRowSeparator(.hidden)
@@ -256,6 +252,43 @@ private struct AppRow: View {
             return "Not running. Its icon stays hidden next time it starts; turn off to forget it."
         }
         return isHidden ? "Hidden in CapyBar" : "Shown in the menu bar"
+    }
+}
+
+/// What the blocks that open System Settings show: macOS's own names and icons.
+@MainActor
+private enum SystemItems {
+    static let title = items.map(\.name).joined(separator: ", ") + "…"
+    static let icons = items.compactMap(\.icon)
+    /// The page's own icon, drawn by macOS from the page's extension.
+    static let loginItemsIcons: [NSImage] = {
+        let page = "/System/Library/ExtensionKit/Extensions/LoginItems.appex"
+        return FileManager.default.fileExists(atPath: page) ? [NSWorkspace.shared.icon(forFile: page)] : []
+    }()
+
+    /// The items people most often look for in Menu Bar settings, with their icons from
+    /// the Settings sidebar.
+    private static let items: [(name: String, icon: NSImage?)] = [
+        ("Wi-Fi", icon("wifi")),
+        // A desktop Mac has no Battery item.
+        hasBattery ? ("Battery", icon("battery")) : ("Bluetooth", icon("bluetooth")),
+        ("Sound", icon("sound")),
+    ]
+
+    /// The icon macOS draws for a page of System Settings, or nil if this macOS has no
+    /// such type: the block then goes without it.
+    private static func icon(_ page: String) -> NSImage? {
+        UTType("com.apple.graphic-icon.\(page)").map { NSWorkspace.shared.icon(for: $0) }
+    }
+
+    private static var hasBattery: Bool {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+            let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
+        else { return false }
+        return sources.contains { source in
+            let description = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any]
+            return description?[kIOPSTypeKey] as? String == kIOPSInternalBatteryType
+        }
     }
 }
 
@@ -304,7 +337,7 @@ private struct TipsButton: View {
                 }
                 group("Right-click") {
                     tip("An app icon", "Same as in the menu bar")
-                    tip("The capybara", "Show All Icons and more")
+                    tip("The CapyBar icon", "Show All Icons and more")
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     note("Return or Space presses. Tab finishes the name you’re typing, then jumps to the next part.")
@@ -349,18 +382,19 @@ private struct TipsButton: View {
     }
 }
 
-/// The global shortcut, recorded in place like in System Settings: click the key box,
-/// press the keys. Escape cancels, Delete removes it.
+/// The global shortcut, recorded in place like in System Settings: click the keys,
+/// press new ones. Escape cancels, Delete removes it.
 private struct ShortcutRow: View {
     let controller: CubbyController
     @ViewState private var monitor: Any?
+    @ViewState private var isHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 Text("Keyboard shortcut")
                 Spacer(minLength: 8)
-                keyBox
+                keys
             }
             .frame(minHeight: SettingsMetrics.rowHeight)
             if let problem = controller.hotkeyProblem {
@@ -370,7 +404,7 @@ private struct ShortcutRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .help("Opens CapyBar from any app. Click the box, then press the keys.")
+        .help("Opens CapyBar from any app. Click on the right, then press the keys.")
         .onChange(of: controller.isRecordingHotkey) { _, isRecording in
             isRecording ? startRecording() : stopRecording()
         }
@@ -382,11 +416,9 @@ private struct ShortcutRow: View {
         }
     }
 
-    private var keyBox: some View {
-        HStack(spacing: 2) {
-            Text(title)
-                .foregroundStyle(controller.hotkey == nil || controller.isRecordingHotkey ? .secondary : .primary)
-                .lineLimit(1)
+    private var keys: some View {
+        HStack(spacing: 4) {
+            // Before the keys, so they stay at the right edge when it comes up.
             if controller.hotkey != nil, !controller.isRecordingHotkey {
                 Button {
                     controller.setHotkey(nil)
@@ -395,21 +427,26 @@ private struct ShortcutRow: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Remove shortcut")
-                .accessibilityLabel("Remove shortcut")
+                .opacity(isHovered ? 1 : 0)
+                .allowsHitTesting(isHovered)
+                .accessibilityHidden(true)
             }
+            Text(title)
+                .foregroundStyle(controller.hotkey == nil || controller.isRecordingHotkey ? .secondary : .primary)
+                .lineLimit(1)
         }
-        .padding(.horizontal, 6)
-        .frame(minWidth: 64, minHeight: 18)
-        .background(
-            RoundedRectangle(cornerRadius: 4)
-                .strokeBorder(controller.isRecordingHotkey ? Color.accentColor : Color.primary.opacity(0.15))
-        )
-        .contentShape(Rectangle())
+        .valuePlate(isHovered: isHovered, isActive: controller.isRecordingHotkey)
+        .onHover { isHovered = $0 }
         .onTapGesture { controller.isRecordingHotkey.toggle() }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Keyboard shortcut")
         .accessibilityValue(title)
         .accessibilityAddTraits(.isButton)
+        .accessibilityActions {
+            if controller.hotkey != nil {
+                Button("Remove shortcut") { controller.setHotkey(nil) }
+            }
+        }
     }
 
     private var title: String {
@@ -442,6 +479,55 @@ private struct ShortcutRow: View {
     private func stopRecording() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+    }
+}
+
+/// CapyBar's own icon in the menu bar. It is picked once, so the row shows only the one in
+/// use and a menu holds the rest.
+private struct MenuBarIconRow: View {
+    @Binding var selection: MenuBarIcon
+    @ViewState private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("CapyBar icon")
+            Spacer(minLength: 8)
+            Menu {
+                Picker("CapyBar icon", selection: $selection) {
+                    ForEach(MenuBarIcon.allCases, id: \.self) { icon in
+                        Label {
+                            Text(icon.name)
+                        } icon: {
+                            Image(nsImage: icon.image())
+                        }
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(nsImage: selection.image())
+                        .resizable()
+                        .scaledToFit()
+                        // Smaller than in the menu bar, for room inside the plate.
+                        .frame(height: 14)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .valuePlate(isHovered: isHovered)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .onHover { isHovered = $0 }
+            .focusable(false)
+            .accessibilityLabel("CapyBar icon")
+            .accessibilityValue(selection.name)
+        }
+        .frame(minHeight: SettingsMetrics.rowHeight)
+        .help("The icon CapyBar shows in the menu bar")
     }
 }
 
@@ -532,9 +618,10 @@ private struct TileButtonStyle: ButtonStyle {
 
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: SettingsMetrics.cornerRadius)
+            let fill = SettingsMetrics.cardFill + (isHovered ? SettingsMetrics.hoverFill : 0)
             configuration.label
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(SettingsMetrics.cardFill + (isHovered ? 0.04 : 0)), in: shape)
+                .background(Color.primary.opacity(fill), in: shape)
                 .contentShape(shape)
                 .onHover { isHovered = $0 }
                 .opacity(configuration.isPressed ? 0.6 : 1)
@@ -548,8 +635,12 @@ private enum SettingsMetrics {
     /// From a card's edge to its content; titles and the footer line up with it.
     static let inset: CGFloat = 8
     static let rowHeight: CGFloat = 28
+    static let iconSize: CGFloat = 20
     /// A mini switch's frame, measured on macOS 27.
     static let switchWidth: CGFloat = 36
+    /// The plate behind a row's value (`valuePlate`).
+    static let plateHeight: CGFloat = 22
+    static let plateInset: CGFloat = 5
     /// Between a section title and its card.
     static let headerSpacing: CGFloat = 6
     /// Between sections, and above the footer.
@@ -560,6 +651,8 @@ private enum SettingsMetrics {
     static let cornerRadius: CGFloat = 8
     /// The grey of cards and tiles, as an opacity of the text colour.
     static let cardFill = 0.05
+    /// Added to it under the pointer: enough to see at a glance on both themes.
+    static let hoverFill = 0.07
 }
 
 /// A section title above a card, small, bold and grey like in the Wi-Fi and Bluetooth
@@ -578,61 +671,79 @@ private struct SectionHeader: View {
     }
 }
 
-/// A button that opens a page of System Settings, shaped like the option tiles: the
-/// page's own icon from the Settings sidebar (a white symbol on grey, as both pages draw
-/// it there; never the accent colour, which on a tile means "on"), its name, and an arrow
-/// that says it leaves CapyBar. Opening System Settings makes no request.
-private struct SystemSettingsButton: View {
-    let name: String
-    let symbol: String
+/// A block of its own that opens a page of System Settings: macOS's icons for it, its
+/// name with a line under it, and an arrow that says it leaves CapyBar. Opening System
+/// Settings makes no request.
+private struct SystemSettingsBlock: View {
+    let title: String
+    let subtitle: String
+    let icons: [NSImage]
+    /// Names the page for VoiceOver, which the title alone may not.
+    let spokenName: String
     let action: () -> Void
+    @ViewState private var isHovered = false
 
-    private static let iconSize: CGFloat = 16
-
-    init(_ name: String, symbol: String, action: @escaping () -> Void) {
-        self.name = name
-        self.symbol = symbol
-        self.action = action
-    }
+    /// How much of an icon the next one covers.
+    private static let overlap: CGFloat = 5
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: Self.iconSize, height: Self.iconSize)
-                    .background(Color(nsColor: .systemGray), in: RoundedRectangle(cornerRadius: 4))
-                Text(name)
-                    .font(.caption)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                HStack(spacing: -Self.overlap) {
+                    ForEach(Array(icons.enumerated()), id: \.offset) { _, icon in
+                        ItemIcon(icon: icon, size: SettingsMetrics.iconSize)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 8)
                 Image(systemName: "arrow.up.right")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.caption)
+                    .foregroundStyle(isHovered ? .primary : .secondary)
             }
             .padding(.horizontal, SettingsMetrics.inset)
             .padding(.vertical, 6)
         }
         .buttonStyle(TileButtonStyle())
         .focusable(false)
-        .accessibilityLabel("\(name) settings")
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(spokenName)
+        // Voice Control also takes the name on screen.
+        .accessibilityInputLabels([title, spokenName])
+        .accessibilityValue(subtitle)
         .accessibilityAddTraits(.isLink)
     }
 }
 
 extension View {
     /// The keyboard's ring around a tile: 3 pt outside the shape, its corners
-    /// following the shape's `cornerRadius`.
-    func focusRing(_ isShown: Bool, cornerRadius: CGFloat) -> some View {
+    /// following the shape's.
+    func focusRing(_ isShown: Bool) -> some View {
         overlay {
             if isShown {
-                RoundedRectangle(cornerRadius: cornerRadius + 3)
+                RoundedRectangle(cornerRadius: SettingsMetrics.cornerRadius + 3)
                     .strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 2)
                     .padding(-3)
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    /// A row's value that can be clicked: plain, with a grey plate only under the pointer,
+    /// and outlined while it waits for keys (`isActive`). The plate, not the value, lines up
+    /// with the switches, so it keeps clear of the card's edge.
+    fileprivate func valuePlate(isHovered: Bool, isActive: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 5)
+        return padding(.horizontal, SettingsMetrics.plateInset)
+            .frame(minHeight: SettingsMetrics.plateHeight)
+            .background(Color.primary.opacity(isHovered ? SettingsMetrics.hoverFill : 0), in: shape)
+            .overlay { shape.strokeBorder(isActive ? Color.accentColor : .clear) }
+            .contentShape(shape)
     }
 
     /// The settings row the keyboard chose: the accent plate of a selected icon,
