@@ -89,21 +89,24 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
 
 ## Install
 
-1. [Download CapyBar](https://github.com/stepn1k/CapyBar/releases/latest/download/CapyBar.zip) and open it. It needs macOS 27.
-2. Grant Accessibility and choose macOS's menu bar list, as CapyBar shows.
-3. Pick the apps to hide.
-
-Or install it with [Homebrew](https://brew.sh):
+With [Homebrew](https://brew.sh):
 
 ```bash
 brew install --cask capybar
 ```
 
-`brew upgrade --cask capybar` updates it.
+Or [download CapyBar](https://github.com/stepn1k/CapyBar/releases/latest/download/CapyBar.zip), unzip it and open the app. Needs macOS 27 or later.
 
-If CapyBar is useful to you, give it a ⭐ on GitHub. It helps others find it.
+**Then open CapyBar and:**
 
-To say thanks, there's [Ko-fi](https://ko-fi.com/Q1Z22BJXA9) ☕
+1. Grant Accessibility and choose the menu bar list. CapyBar shows you how.
+2. Pick the apps to hide.
+
+To update, run `brew upgrade --cask capybar` or open a newer download.
+
+---
+
+Like CapyBar? Give it a ⭐ so others can find it, or [buy me a coffee](https://ko-fi.com/Q1Z22BJXA9) ☕
 
 ## FAQ
 
