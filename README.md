@@ -67,8 +67,8 @@ Turn on Hide for an app and its icon leaves the menu bar. Click the capybara to 
   <tr>
     <td width="55%" align="center"><br><img src="docs/access-indicator.gif" width="100%" alt="Turning on Hide for Access indicator in CapyBar's settings removes the blue indicator from the menu bar."><br><br></td>
     <td width="45%" valign="middle">
-      <h3>Hide the access indicator</h3>
-      <p>The icon that appears when an app controls your Mac. Off by default.</p>
+      <h3>Hide the macOS 27.3 access indicator</h3>
+      <p>From macOS 27.3, a blue pill or a white icon shows when an app controls your Mac: System &amp; App Protection Override. One switch hides both. Off by default. <a href="https://stepn1k.github.io/CapyBar/hide-protection-override-indicator/">How to hide it</a></p>
     </td>
   </tr>
   <tr>
@@ -133,6 +133,12 @@ Yes, for the main job: choosing which icons are shown. CapyBar is free, native a
 <summary><b>Why does CapyBar ask me to choose a file?</b></summary>
 
 It's macOS's menu bar list, the protected file that holds the Allow in the Menu Bar switches from System Settings › Menu Bar. CapyBar changes only those switches. To hide the access indicator, it also asks for the file where macOS keeps that setting.
+</details>
+
+<details>
+<summary><b>How do I remove the System &amp; App Protection Override icon?</b></summary>
+
+In CapyBar's settings, turn on Hide for Access indicator. It hides the blue indicator and the white icon that macOS 27.3 leaves in its place. You then no longer see when an app controls your Mac. [Step by step, and what macOS can do itself](https://stepn1k.github.io/CapyBar/hide-protection-override-indicator/).
 </details>
 
 <details>

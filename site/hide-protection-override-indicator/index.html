@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hide the System &amp; App Protection Override icon on Mac (macOS 27.3)</title>
+<meta name="description" content="What the blue indicator in the macOS 27.3 menu bar means, how to turn it off in System Settings, why a white icon stays, and how to hide both for free.">
+<link rel="canonical" href="https://stepn1k.github.io/CapyBar/hide-protection-override-indicator/">
+<meta name="theme-color" content="#cfe4dc">
+<link rel="icon" type="image/png" href="../media/icon.png">
+<link rel="apple-touch-icon" href="../media/icon.png">
+
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="CapyBar">
+<meta property="og:title" content="How to hide the System &amp; App Protection Override icon">
+<meta property="og:description" content="What the blue indicator in the macOS 27.3 menu bar means, and how to hide it and the white icon that replaces it.">
+<meta property="og:url" content="https://stepn1k.github.io/CapyBar/hide-protection-override-indicator/">
+<meta property="og:image" content="https://stepn1k.github.io/CapyBar/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A crowded macOS menu bar next to a clean one with a capybara icon.">
+<meta name="twitter:card" content="summary_large_image">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "headline": "How to hide the System & App Protection Override icon",
+      "description": "What the blue indicator in the macOS 27.3 menu bar means, how to turn it off in System Settings, why a white icon stays, and how to hide both.",
+      "url": "https://stepn1k.github.io/CapyBar/hide-protection-override-indicator/",
+      "image": "https://stepn1k.github.io/CapyBar/og.png",
+      "datePublished": "2026-12-29",
+      "dateModified": "2026-12-29",
+      "author": { "@type": "Organization", "name": "CapyBar", "url": "https://stepn1k.github.io/CapyBar/" }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "CapyBar", "item": "https://stepn1k.github.io/CapyBar/" },
+        { "@type": "ListItem", "position": 2, "name": "Hide the System & App Protection Override icon" }
+      ]
+    }
+  ]
+}
+</script>
+
+<!-- Colors and type match ../index.html. -->
+<style>
+:root {
+  --ink: #2b1d16;
+  --ink-soft: #5e4a3f;
+  --fur: #b04d30;
+  --fur-dark: #8f3c24;
+  --belly: #fff4e8;
+  --yuzu: #ffd29a;
+  --water: #e6efea;
+  --water-mid: #cfe4dc;
+  --water-deep: #1e3833;
+  --line: rgba(43, 29, 22, 0.14);
+  --display: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--water);
+  color: var(--ink);
+  font: 400 1.125rem/1.6 var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; height: auto; display: block; }
+a {
+  color: var(--fur-dark);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 3px solid var(--fur); outline-offset: 3px; border-radius: 6px; }
+.wrap { width: min(720px, 100% - 48px); margin-inline: auto; }
+
+header {
+  background:
+    radial-gradient(60rem 30rem at 82% -6rem, rgba(255, 210, 154, 0.75), transparent 70%),
+    linear-gradient(180deg, #b9d8ce 0%, var(--water-mid) 45%, var(--water) 100%);
+  padding: 24px 0 clamp(40px, 6vw, 64px);
+}
+.home {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font: 700 1.125rem/1 var(--display);
+  text-decoration: none;
+}
+.home:hover { color: var(--fur-dark); }
+.home img { width: 32px; height: 32px; }
+h1 {
+  font: 700 clamp(2.1rem, 5vw, 3.25rem)/1.08 var(--display);
+  letter-spacing: -0.03em;
+  margin: clamp(40px, 7vw, 72px) 0 20px;
+  text-wrap: balance;
+}
+.lede { font-size: 1.25rem; line-height: 1.55; margin: 0; color: var(--ink-soft); }
+.date { margin: 20px 0 0; font-size: 0.9375rem; color: var(--ink-soft); }
+
+h2 {
+  font: 700 clamp(1.5rem, 3vw, 1.875rem)/1.2 var(--display);
+  letter-spacing: -0.02em;
+  margin: clamp(44px, 6vw, 64px) 0 12px;
+  text-wrap: balance;
+}
+h3 { font: 700 1.1875rem/1.35 var(--display); margin: 28px 0 4px; }
+main { padding-bottom: clamp(56px, 8vw, 96px); }
+main p { margin: 0 0 16px; }
+main > .wrap > h2:first-child { margin-top: 0; }
+ol, ul { margin: 0 0 16px; padding-left: 1.4em; }
+li { margin-bottom: 8px; }
+li::marker { color: var(--fur); font-weight: 700; }
+.shot { margin: 0 0 24px; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: #fff; }
+.shot img { width: 100%; }
+.note { padding: 18px 22px; border-radius: 14px; background: var(--belly); }
+.note p { margin: 0; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 24px;
+  border-radius: 16px;
+  background: var(--fur);
+  color: var(--belly);
+  font: 650 1.0625rem/1.2 var(--text);
+  text-decoration: none;
+}
+.btn:hover { background: var(--fur-dark); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; margin: 24px 0; }
+
+footer { background: var(--water-deep); color: #cfe0da; padding: 40px 0; font-size: 1rem; }
+footer ul { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; padding: 0; list-style: none; }
+footer li { margin: 0; }
+footer a { color: var(--yuzu); }
+@media (max-width: 600px) {
+  .wrap { width: calc(100% - 36px); }
+  .btn { width: 100%; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="home" href="../"><img src="../media/icon.png" width="256" height="256" alt="">CapyBar</a>
+    <h1>How to hide the System &amp; App Protection Override icon</h1>
+    <p class="lede">In macOS 27.3, System Settings can turn off the blue indicator in the menu bar, but a white icon stays in its place. CapyBar, a free app, hides both.</p>
+    <p class="date">For macOS 27.3. Updated <time datetime="2026-12-29">December 29, 2026</time>.</p>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <h2>What the icon means</h2>
+    <p>An app is using, or recently used, System &amp; App Protection Override: the permission that lets it control your Mac and other apps. Window managers, launchers, mouse tools and menu bar apps often need it, so the icon can stay all day.</p>
+    <p>You see one of two things:</p>
+    <ul>
+      <li><b>A blue indicator</b>: apps are using the permission now. It's a Live Activity with the number of apps.</li>
+      <li><b>A white icon</b>: apps used it recently. macOS keeps a history, so the icon stays after they finish. It also replaces the blue indicator if you turn that off.</li>
+    </ul>
+
+    <h2>First, check which apps use it</h2>
+    <p>Open System Settings › Privacy &amp; Security › System &amp; App Protection Override. If you don't know an app in the list, or no longer need it, select it and click the remove button (−). <a href="https://support.apple.com/en-us/149699">Apple explains the permission here</a>.</p>
+
+    <h2>Turn off the blue indicator in System Settings</h2>
+    <ol>
+      <li>Open System Settings › Privacy &amp; Security › System &amp; App Protection Override.</li>
+      <li>Click the info button (i) next to an app.</li>
+      <li>Turn off Live Activity.</li>
+      <li>Repeat for every app in the list, and for each one you add later.</li>
+    </ol>
+    <p>The white icon stays. macOS has no setting to remove it, and the Terminal commands from the 27.3 betas <a href="https://9to5mac.com/2026/12/19/hide-macos-27-3-menu-bar-indicator-disbar/">stopped working in the release</a>.</p>
+
+    <h2>Hide both with CapyBar</h2>
+    <div class="shot"><img src="../media/access-indicator.gif" width="740" height="432" alt="Turning on Hide for Access indicator in CapyBar's settings removes the blue indicator from the menu bar."></div>
+    <p>CapyBar is a free, open source menu bar manager. One switch hides the blue indicator for every app, and the white icon too.</p>
+    <ol>
+      <li><a href="../#install">Install CapyBar</a> and follow the steps it shows.</li>
+      <li>Click the capybara in the menu bar, then the gear.</li>
+      <li>Turn on Hide for <b>Access indicator</b>.</li>
+      <li>Click <b>Choose File</b>, then <b>Allow</b>. It's the file where macOS keeps this setting.</li>
+    </ol>
+    <p>You need macOS 27.3 and an administrator account.</p>
+    <div class="actions">
+      <a class="btn" href="https://github.com/stepn1k/CapyBar/releases/latest/download/CapyBar.zip">Download CapyBar</a>
+      <a href="https://github.com/stepn1k/CapyBar">See the code on GitHub</a>
+    </div>
+
+    <div class="note">
+      <p><b>What you give up:</b> you no longer see when an app, even a malicious one, controls your Mac. Look through the list in System Settings from time to time.</p>
+    </div>
+
+    <h2>Questions</h2>
+    <h3>Is the blue icon a virus?</h3>
+    <p>No, macOS shows it. But it does mean an app can control your Mac, so check that you know every app in the list.</p>
+    <h3>Does hiding the icon remove an app's access?</h3>
+    <p>No. Your apps keep working as before. To take access away, remove the app from the list in System Settings.</p>
+    <h3>How do I bring the icon back?</h3>
+    <p>Turn off Hide for Access indicator, or quit CapyBar.</p>
+    <h3>Why does CapyBar need the same permission?</h3>
+    <p>To find menu bar icons and open their menus. <a href="https://github.com/stepn1k/CapyBar/blob/main/SECURITY.md#what-capybar-can-access">See everything CapyBar can access</a>, and <a href="https://github.com/stepn1k/CapyBar/blob/main/docs/HOW_IT_WORKS.md#the-access-indicator">how it hides the indicator</a>.</p>
+    <h3>I don't need a menu bar manager. Is there a smaller tool?</h3>
+    <p><a href="https://github.com/stuible/disbar">Disbar</a> is free, open source and made only for this icon. It can also keep the icon for apps you don't trust.</p>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <ul>
+      <li><a href="../">CapyBar</a></li>
+      <li><a href="../#faq">FAQ</a></li>
+      <li><a href="https://github.com/stepn1k/CapyBar">GitHub</a></li>
+      <li><a href="https://github.com/stepn1k/CapyBar/issues/new/choose">Report a bug</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>
