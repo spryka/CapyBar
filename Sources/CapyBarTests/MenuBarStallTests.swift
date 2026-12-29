@@ -1,4 +1,5 @@
 import CapyBarCore
+import Foundation
 
 @MainActor
 func menuBarStallTests() {
@@ -8,7 +9,7 @@ func menuBarStallTests() {
         "the switched-off app has no slot left: fine")
     check(
         MenuBarStall.evaluate(expectedGone: [10: "com.one", 11: "com.two"], unlistedRunning: [:], slots: [10])
-            == .stalled(["com.one"]),
+            == .stalled([10]),
         "it still has a slot: MenuBarAgent stopped applying")
     check(
         MenuBarStall.evaluate(expectedGone: [:], unlistedRunning: [20: "com.new"], slots: [20])
@@ -19,7 +20,7 @@ func menuBarStallTests() {
         "an unlisted app that draws nothing: fine")
     check(
         MenuBarStall.evaluate(expectedGone: [10: "com.one"], unlistedRunning: [20: "com.new"], slots: [10, 20])
-            == .stalled(["com.one"]),
+            == .stalled([10]),
         "both: the stall wins")
     check(
         MenuBarStall.evaluate(expectedGone: [10: "com.one"], unlistedRunning: [:], slots: nil) == .unknown,
@@ -75,4 +76,39 @@ func menuBarStallTests() {
         clock.advance(by: .seconds(2))
         check(runs.last?.0 == ["d"], "keys of a cancelled check are not carried over")
     }
+
+    section("Icons that leave late")
+    // Measured on macOS 27.3: about 0.75 s, and up to 1.84 s after a Live Activity appeared.
+    check(!warnsOfStall(iconsLeaveAfter: .milliseconds(750)), "gone as usual: no warning")
+    check(!warnsOfStall(iconsLeaveAfter: .milliseconds(1840)), "gone late: no warning")
+    check(warnsOfStall(iconsLeaveAfter: nil), "never gone: a warning")
+
+    section("MenuBarStall.isOver")
+    let off: [pid_t: String] = [10: "com.one", 11: "com.two"]
+    check(MenuBarStall.isOver(stayed: [10], expectedGone: off, slots: [1]), "gone after all: over")
+    check(!MenuBarStall.isOver(stayed: [10, 11], expectedGone: off, slots: [11]), "one still there: not over")
+    check(!MenuBarStall.isOver(stayed: [10], expectedGone: off, slots: [11]), "another one stuck: not over")
+    check(
+        MenuBarStall.isOver(stayed: [10, 12], expectedGone: off, slots: [12]),
+        "one shown again doesn't hold the warning")
+    check(!MenuBarStall.isOver(stayed: [12], expectedGone: off, slots: [1]), "only quit or shown apps: no proof")
+    check(!MenuBarStall.isOver(stayed: [10], expectedGone: off, slots: nil), "MenuBarAgent silent: no proof")
+    check(!MenuBarStall.isOver(stayed: [], expectedGone: off, slots: [1]), "an icon that never came: no proof")
+}
+
+/// Whether switching an app off ends in a stall verdict, with its icon leaving after `leaving`
+/// (nil: never), at the delay and by the rule `CubbyController` uses.
+@MainActor
+private func warnsOfStall(iconsLeaveAfter leaving: Duration?) -> Bool {
+    let clock = ManualClock()
+    var warned = false
+    let schedule = StallCheckSchedule(scheduler: clock, delay: MenuBarStall.goneCheckDelay) { _, _ in
+        let isGone = leaving.map { clock.now >= $0 } ?? false
+        let verdict = MenuBarStall.evaluate(
+            expectedGone: [10: "com.one"], unlistedRunning: [:], slots: isGone ? [] : [10])
+        if case .stalled = verdict { warned = true }
+    }
+    schedule.schedule(["com.one"])
+    clock.advance(by: .seconds(60))
+    return warned
 }

@@ -84,6 +84,16 @@ func scannerTests() {
     check(expired == nil, "out of time: nil, never a partial list that would make apps vanish")
     check(reads == 3, "stops reading as soon as the time is up")
 
+    var answers = 0
+    let silent = MenuBarScanner.slotPIDs(
+        windows: [byApp, byButton], agentPID: agent,
+        children: { node in
+            answers += 1
+            return answers == 3 ? nil : node.kids
+        },
+        pid: { $0.pid })
+    check(silent == nil, "MenuBarAgent didn't answer one read: nil, not a partial list")
+
     section("MenuBarScanner.foldedOwners")
     let apps: [(pid: pid_t, bundleID: String)] = [
         (alpha, "com.example.alpha"), (bravo, "com.example.bravo"), (charlie, "com.example.charlie"),

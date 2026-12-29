@@ -4,16 +4,21 @@ import Foundation
 /// the new value, the items stay until MenuBarAgent restarts.
 ///
 /// A switched-off item has no slot left in MenuBarAgent's windows (a folded one does), so
-/// about 1.5 s after a switch-off CapyBar asks MenuBarAgent through Accessibility which
-/// processes still have one. CapyBar never restarts MenuBarAgent itself (the whole menu bar
+/// 4 s after a switch-off CapyBar asks MenuBarAgent through Accessibility which processes
+/// still have one. CapyBar never restarts MenuBarAgent itself (the whole menu bar
 /// blinks); it offers the user a button.
 package enum MenuBarStall {
+    /// From switching entries back on to looking for their items.
     package static let checkDelay: Duration = .milliseconds(1500)
+    /// From a switch-off to looking for items that stayed. They usually leave within 0.8 s, but
+    /// took up to 1.9 s when a Live Activity had just appeared (macOS 27.3). A stall lasts until
+    /// MenuBarAgent restarts, so looking late misses nothing.
+    package static let goneCheckDelay: Duration = .seconds(4)
 
     package enum Verdict: Equatable, Sendable {
         case fine
-        /// Bundle IDs switched off that still have a slot in MenuBarAgent's bar.
-        case stalled(Set<String>)
+        /// Processes of switched-off apps that still have a slot in MenuBarAgent's bar.
+        case stalled(Set<pid_t>)
         /// Hidden, running and drawn, but MenuBarAgent has no entry to switch.
         case unlisted(Set<String>)
         /// MenuBarAgent didn't answer: no claim either way.
@@ -21,7 +26,7 @@ package enum MenuBarStall {
     }
 
     /// - Parameters:
-    ///   - expectedGone: running processes of entries just switched off (not lent).
+    ///   - expectedGone: running processes of switched-off entries (not lent).
     ///   - unlistedRunning: running hidden apps without an entry.
     ///   - slots: `MenuBarScanner.agentSlotPIDs()`, nil when MenuBarAgent didn't answer.
     /// A stall wins over unlisted apps: restarting the menu bar is the answer to both.
@@ -30,10 +35,21 @@ package enum MenuBarStall {
     ) -> Verdict {
         guard !expectedGone.isEmpty || !unlistedRunning.isEmpty else { return .fine }
         guard let slots else { return .unknown }
-        let stalled = Set(expectedGone.filter { slots.contains($0.key) }.values)
+        let stalled = slots.intersection(expectedGone.keys)
         if !stalled.isEmpty { return .stalled(stalled) }
         let unlisted = Set(unlistedRunning.filter { slots.contains($0.key) }.values)
         return unlisted.isEmpty ? .fine : .unlisted(unlisted)
+    }
+
+    /// Whether a reported stall is over: a process whose icon had stayed still runs, still
+    /// switched off, and no switched-off process has a slot any more. An app that quit or is
+    /// shown again proves nothing.
+    /// - Parameters:
+    ///   - stayed: the processes the stall was reported for.
+    ///   - expectedGone: running processes of switched-off entries (not lent), now.
+    package static func isOver(stayed: Set<pid_t>, expectedGone: [pid_t: String], slots: Set<pid_t>?) -> Bool {
+        guard let slots else { return false }
+        return !stayed.isDisjoint(with: expectedGone.keys) && slots.isDisjoint(with: expectedGone.keys)
     }
 
     /// What a check after switching entries back on found.
@@ -81,8 +97,8 @@ package final class StallCheckSchedule {
     private var keys: Set<String> = []
     package private(set) var generation = 0
 
-    package convenience init(check: @escaping Check) {
-        self.init(scheduler: TaskScheduler(), delay: MenuBarStall.checkDelay, check: check)
+    package convenience init(delay: Duration, check: @escaping Check) {
+        self.init(scheduler: TaskScheduler(), delay: delay, check: check)
     }
 
     package init(scheduler: any OneShotScheduler, delay: Duration, check: @escaping Check) {

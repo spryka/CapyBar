@@ -535,12 +535,17 @@ final class CubbyController {
     private(set) var menuBarProblem: MenuBarProblem?
     /// The user's restart of the menu bar is under way: the row's button waits.
     private(set) var isRestartingMenuBar = false
-    /// Checks about 1.5 s after a switch-off that the items left the menu bar.
-    @ObservationIgnored private lazy var stallChecks = StallCheckSchedule { [weak self] keys, generation in
-        self?.runStallCheck(keys, generation: generation)
+    /// The processes whose icons stayed, while `menuBarProblem` is `.stalled`. Empty when a
+    /// lent icon never appeared: its absence proves nothing, so only a restart ends that.
+    @ObservationIgnored private var stayedPIDs: Set<pid_t> = []
+    /// Checks 4 s after a switch-off that the items left the menu bar.
+    @ObservationIgnored private lazy var stallChecks = StallCheckSchedule(delay: MenuBarStall.goneCheckDelay) {
+        [weak self] _, generation in
+        self?.runStallCheck(generation: generation)
     }
     /// About 1.5 s after switching entries back on: did their items come back?
-    @ObservationIgnored private lazy var shownChecks = StallCheckSchedule { [weak self] keys, generation in
+    @ObservationIgnored private lazy var shownChecks = StallCheckSchedule(delay: MenuBarStall.checkDelay) {
+        [weak self] keys, generation in
         self?.runShownCheck(keys, generation: generation)
     }
     /// Hides macOS's own access indicator, when the user turned that on.
@@ -924,6 +929,8 @@ final class CubbyController {
         guard agentWatch.observe(MenuBarAgentWatch.currentPID()) else { return }
         logger.info("MenuBarAgent restarted \(LogEvent.agentRestarted.tag(), privacy: .public)")
         if menuBarProblem == .stalled { menuBarProblem = nil }
+        // A look at the old one says nothing about this one, which is checked once it settles.
+        stallChecks.cancel()
         indicator.menuBarRestarted()
         switchKeeper.trigger(.agentRestarted)
     }
@@ -1481,50 +1488,52 @@ final class CubbyController {
         }
     }
 
-    /// About 1.5 s after a switch-off: did the items leave the menu bar? Asks MenuBarAgent
-    /// which processes still have a place in it, off the main thread.
-    private func runStallCheck(_ keys: Set<String>, generation: Int) {
-        let reportsUnlisted = checksUnlisted
-        checksUnlisted = false
-        guard isTrusted, wantsHiding, listStatus == .ready else { return }
-        // Only what is still switched off: an app shown again meanwhile isn't a stall.
-        let keys = keys.intersection(switches.switchedOffKeys)
-        let expectedIDs = switches.itemBundleIDs(ofKeys: keys).subtracting(lentGroup)
-        let unlistedIDs = reportsUnlisted ? unlistedRunning : []
-        var expectedGone: [pid_t: String] = [:]
-        var unlistedPIDs: [pid_t: String] = [:]
+    /// Running processes whose icons must be gone: switched off, and not lent.
+    private var expectedGone: [pid_t: String] {
+        Self.running(switches.itemBundleIDs(ofKeys: switches.switchedOffKeys).subtracting(lentGroup))
+    }
+
+    private static func running(_ ids: Set<String>) -> [pid_t: String] {
+        var found: [pid_t: String] = [:]
         for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
-            guard let id = app.bundleIdentifier else { continue }
-            if expectedIDs.contains(id) {
-                expectedGone[app.processIdentifier] = id
-            } else if unlistedIDs.contains(id) {
-                unlistedPIDs[app.processIdentifier] = id
-            }
+            if let id = app.bundleIdentifier, ids.contains(id) { found[app.processIdentifier] = id }
         }
-        guard !expectedGone.isEmpty || !unlistedPIDs.isEmpty else {
-            return stallChecked(.fine, generation: generation, reportsUnlisted: reportsUnlisted)
-        }
-        scanQueue.async { [weak self, expectedGone, unlistedPIDs] in
-            let verdict = MenuBarStall.evaluate(
-                expectedGone: expectedGone, unlistedRunning: unlistedPIDs, slots: MenuBarScanner.agentSlotPIDs())
-            Task { @MainActor [weak self] in
-                self?.stallChecked(verdict, generation: generation, reportsUnlisted: reportsUnlisted)
-            }
+        return found
+    }
+
+    /// 4 s after a switch-off: did the items leave the menu bar? Asks MenuBarAgent which
+    /// processes still have a place in it, off the main thread. Looks at everything switched
+    /// off, so a check replaced by a newer one loses nothing.
+    private func runStallCheck(generation: Int) {
+        guard isTrusted, wantsHiding, listStatus == .ready else { return }
+        scanQueue.async { [weak self] in
+            let slots = MenuBarScanner.agentSlotPIDs()
+            Task { @MainActor [weak self] in self?.stallChecked(slots: slots, generation: generation) }
         }
     }
 
-    private func stallChecked(
-        _ verdict: MenuBarStall.Verdict, generation: Int, reportsUnlisted: Bool
-    ) {
+    private func stallChecked(slots: Set<pid_t>?, generation: Int) {
         // A newer switch-off scheduled another check, or hiding stopped meanwhile.
         guard stallChecks.isCurrent(generation), wantsHiding, listStatus == .ready else { return }
+        let reportsUnlisted = checksUnlisted
+        // As things are now: an app shown again or lent since the check began isn't a stall.
+        let expectedGone = expectedGone
+        clearStallIfOver(expectedGone: expectedGone, slots: slots)
+        let verdict = MenuBarStall.evaluate(
+            expectedGone: expectedGone, unlistedRunning: reportsUnlisted ? Self.running(unlistedRunning) : [:],
+            slots: slots)
+        // Without an answer, or behind a stall, unlisted apps wait for the next check.
+        switch verdict {
+        case .fine, .unlisted: checksUnlisted = false
+        case .stalled, .unknown: break
+        }
         switch verdict {
         case .fine:
-            // An absent icon may never have appeared during a failed loan.
-            // This says nothing about a pending return or a previously detected stall.
+            // This says nothing about a pending return, or an icon a loan didn't bring.
+            logger.info("switched-off icons left the menu bar")
             if reportsUnlisted, case .unlisted = menuBarProblem { menuBarProblem = nil }
-        case .stalled:
-            menuBarStalled()
+        case .stalled(let pids):
+            menuBarStalled(stayed: pids)
         case .unlisted(let ids):
             guard menuBarProblem != .stalled else { return }
             menuBarProblem = .unlisted(ids)
@@ -1601,10 +1610,22 @@ final class CubbyController {
         }
     }
 
-    private func menuBarStalled() {
-        guard menuBarProblem != .stalled else { return }
+    private func menuBarStalled(stayed: Set<pid_t>) {
+        guard menuBarProblem != .stalled else {
+            stayedPIDs = stayedPIDs.isEmpty || stayed.isEmpty ? [] : stayedPIDs.union(stayed)
+            return
+        }
         menuBarProblem = .stalled
+        stayedPIDs = stayed
         logger.error("switched-off icons stayed in the menu bar \(LogEvent.menuBarStalled.tag(), privacy: .public)")
+    }
+
+    private func clearStallIfOver(expectedGone: [pid_t: String], slots: Set<pid_t>?) {
+        guard menuBarProblem == .stalled,
+            MenuBarStall.isOver(stayed: stayedPIDs, expectedGone: expectedGone, slots: slots)
+        else { return }
+        menuBarProblem = nil
+        logger.info("switched-off icons left the menu bar late")
     }
 
     /// The panel row's button, and only that: restarting MenuBarAgent makes the whole menu
@@ -1655,6 +1676,7 @@ final class CubbyController {
         guard isTrusted, !isScanning else { return }
         isScanning = true
         let generation = shownChecks.generation
+        let stallGeneration = stallChecks.generation
         let pending = iconsToCheck
         let own = ownID
         let apps = Self.statusCapableApps().compactMap { app -> (pid: pid_t, bundleID: String)? in
@@ -1673,6 +1695,10 @@ final class CubbyController {
                 // dropping folded apps from the list until the next scan.
                 unscannedOwners = (folded ?? unscannedOwners).subtracting(swept)
                 isScanning = false
+                // Not if an app was switched off again since the scan began.
+                if stallGeneration == stallChecks.generation {
+                    clearStallIfOver(expectedGone: expectedGone, slots: scan?.slotPIDs)
+                }
                 let owners = swept.union(unscannedOwners)
                 if !pending.isEmpty {
                     // A scan can prove presence. Only the delayed check can report absence.
@@ -2067,7 +2093,7 @@ final class CubbyController {
                     reportFailure(.iconNotFound(bundleID: item.bundleID, name: name))
                     return
                 }
-                menuBarStalled()
+                menuBarStalled(stayed: [])
                 reportFailure(
                     .app(
                         bundleID: item.bundleID,

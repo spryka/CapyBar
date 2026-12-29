@@ -18,7 +18,7 @@ The other direction matters as much: every switch CapyBar turned off must come b
 | You switch a restored app off in System Settings | It is off | Leaves it off, even if its icon has yet to appear |
 | A restored app or its helper starts later | Its switch is on | Checks after 1.5 s that its icon came back |
 | The list file changes for any other reason | Whatever the writer did | Checks the list 0.3 s later |
-| MenuBarAgent [stops applying the list](HOW_IT_WORKS.md#when-the-menu-bar-stops-following-the-list) (rare) | The file is right, the icons don't follow | Notices it 1.5 s after switching apps off or back on. The panel offers **Restart Menu Bar** |
+| MenuBarAgent [stops applying the list](HOW_IT_WORKS.md#when-the-menu-bar-stops-following-the-list) (rare) | The file is right, the icons don't follow | Notices it 4 s after switching apps off, or 1.5 s after switching them back on. The panel offers **Restart Menu Bar** |
 | Accessibility taken away, or **Show All Icons** | — | Switches back on everything it switched off |
 | Quit, logout, restart, shutdown, `kill`, Homebrew uninstall | — | Switches back on everything it switched off before it exits. A Quit you chose says so if some stay off or their icons didn't come back |
 | Restart and login | Switched back on at logout | Switches hidden apps off again at launch: their icons show until CapyBar starts |

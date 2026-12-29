@@ -67,11 +67,11 @@ check_agent() {
     echo "Nothing is hidden, so there was nothing to check. Hide an app and try again."
     exit 0
   fi
-  # Rechecks at 1 s and 3 s, then the stall check 1.5 s after the last one.
+  # Rechecks at 1 s and 3 s, then the stall check 4 s after the last one.
   if ! wait_for_line "$since" 10 "\[event=reconcile\.done trigger=agentRestarted\]"; then
     fail "no recheck within 10 s. Log:"$'\n'"$(log_since "$since")"
   fi
-  sleep 6
+  sleep 8
   if log_since "$since" | grep -Eq "\[event=menubar\.stalled\]"; then
     fail "switched-off icons stayed in the menu bar: the panel offers Restart Menu Bar"
   fi
@@ -137,7 +137,7 @@ check_relaunch() {
   sleep 3
   echo "Opening $path again…"
   open "$path"
-  sleep 5
+  sleep 7
   local failures
   failures="$(log_since "$since" | grep -E "\[event=(switches\.failed|switches\.let-go|menubar\.stalled)[] ]" || true)"
   [[ -z "$failures" ]] || fail "CapyBar lost track of the switch after the relaunch:"$'\n'"$failures"
