@@ -68,7 +68,7 @@ Turn on Hide for an app and its icon leaves the menu bar. Click the capybara to 
     <td width="55%" align="center"><br><img src="docs/access-indicator.gif" width="100%" alt="Turning on Hide for Access indicator in CapyBar's settings removes the blue indicator from the menu bar."><br><br></td>
     <td width="45%" valign="middle">
       <h3>Hide the macOS 27.3 access indicator</h3>
-      <p>From macOS 27.3, a blue pill or a white icon shows when an app controls your Mac: System &amp; App Protection Override. One switch hides both. Off by default. <a href="https://stepn1k.github.io/CapyBar/hide-protection-override-indicator/">How to hide it</a></p>
+      <p>From macOS 27.3, a blue pill or a white icon shows when an app controls your Mac: System &amp; App Protection Override. One switch hides both. Off by default.</p>
     </td>
   </tr>
   <tr>
