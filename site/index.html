@@ -181,6 +181,7 @@ a:hover { color: var(--fur-dark); text-decoration-color: currentColor; }
   transition-delay: calc(var(--i, 0) * 45ms);
 }
 .glyph img { height: 18px; width: auto; opacity: 0.88; }
+.glyph.lost { visibility: hidden; }
 .tucked .crowd .glyph { width: 0; opacity: 0; transform: translateX(14px) scale(0.3); }
 
 .capy {
@@ -338,9 +339,10 @@ a:hover { color: var(--fur-dark); text-decoration-color: currentColor; }
   position: relative;
   top: auto;
   zoom: 1.45;
+  --notch-edge: 48px;
 }
-.demo-bar .notch { left: 0; margin-left: -120px; }
-.demo-bar .bar-right { left: 76px; }
+.demo-bar .notch { left: 0; margin-left: calc(var(--notch-edge) - var(--notch-w)); }
+.demo-bar .bar-right { left: var(--notch-edge); }
 .demo-bar .day { display: none; }
 .hero-icon { width: 80px; height: 80px; margin-bottom: 28px; }
 .hero h1 {
@@ -624,7 +626,7 @@ footer a:hover { color: var(--belly); }
   .clock .day { display: none; }
   .hero-icon { width: 72px; height: 72px; }
   .screen { margin-right: -18px; }
-  .demo-bar { zoom: 1.15; }
+  .demo-bar { zoom: 1.15; --notch-edge: 28px; }
   .demo-bar .sys.battery { display: grid; }
   .btn { width: 100%; justify-content: center; }
 }
@@ -920,6 +922,24 @@ footer a:hover { color: var(--belly); }
   demoBar.append(demoRight);
   const demoCapy = demoRight.querySelector(".capy");
 
+  // An icon that doesn't fit next to the notch isn't shown at all, as on a real Mac, never cut in half.
+  const fitCrowds = () => {
+    for (const bar of document.querySelectorAll(".bar-right")) {
+      const crowd = bar.querySelector(".crowd");
+      const style = getComputedStyle(bar);
+      let room = bar.clientWidth - parseFloat(style.paddingRight);
+      for (const el of bar.children) {
+        if (el === crowd) continue;
+        const margins = getComputedStyle(el);
+        room -= el.offsetWidth + parseFloat(margins.marginLeft) + parseFloat(margins.marginRight);
+      }
+      for (const glyph of [...crowd.children].reverse()) {
+        room -= parseFloat(glyph.style.getPropertyValue("--w"));
+        glyph.classList.toggle("lost", room < 0);
+      }
+    }
+  };
+
   // The clock shows the visitor's time, like the real one.
   const tick = () => {
     const now = new Date();
@@ -928,6 +948,7 @@ footer a:hover { color: var(--belly); }
     for (const clock of document.querySelectorAll(".clock")) {
       clock.innerHTML = `<span class="day">${day}&nbsp;&nbsp;</span>${time.replace(" ", "&nbsp;")}`;
     }
+    fitCrowds();
     setTimeout(tick, 60000 - (Date.now() % 60000));
   };
   tick();
@@ -1026,6 +1047,7 @@ footer a:hover { color: var(--belly); }
     if (e.key === "Escape" && !panel.hidden) { setOpen(false); anchorCapy.focus(); }
   });
   addEventListener("resize", () => {
+    fitCrowds();
     if (!panel.hidden) anchor(panel);
     if (hint.classList.contains("show")) anchor(hint);
   });
