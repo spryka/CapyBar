@@ -163,9 +163,11 @@ package final class NetworkWatch {
         if let state = value("State:/Network/Service/\(cisco)/IPv4"),
             let interface = state["InterfaceName"] as? String, VPNStatus.isTunnel(interface),
             let addresses = state["Addresses"] as? [String], addresses.contains(where: VPNStatus.isRoutable),
-            !snapshot.services.contains(where: {
-                $0.id == cisco
-                    || value("State:/Network/Service/\($0.id)/IPv4")?["InterfaceName"] as? String == interface
+            !snapshot.services.contains(where: { service in
+                if service.id == cisco { return true }
+                // A disconnected service can still reference a tunnel now used by Cisco.
+                guard service.isConnected else { return false }
+                return value("State:/Network/Service/\(service.id)/IPv4")?["InterfaceName"] as? String == interface
             })
         {
             snapshot.services.append(VPNService(id: cisco, name: "Cisco Secure Client", isConnected: true))

@@ -82,6 +82,12 @@ private func networkSnapshotTests() {
     store["State:/Network/Service/APP/IPv4"] = store[ciscoKey]
     check(snapshotFromStore() == snapshot, "a tunnel already represented by a profile appears once")
     store["State:/Network/Service/APP/IPv4"] = nil
+    store["State:/Network/Service/IKE/IPv4"] = store[ciscoKey]
+    let active = VPNStatus.evaluate(snapshotFromStore()) { _ in false }.filter(\.isConnected)
+    check(
+        active.map(\.id) == ["APP", "com.cisco.anyconnect"] && active.last?.appBundleID == nil,
+        "a disconnected profile's stale interface doesn't hide Cisco, even without its app")
+    store["State:/Network/Service/IKE/IPv4"] = nil
     store[ciscoKey] = ["InterfaceName": "en0", "Addresses": ["10.0.0.9"]]
     check(snapshotFromStore() == snapshot, "a physical interface isn't a Cisco tunnel")
     store[ciscoKey] = ["InterfaceName": "utun6", "Addresses": ["169.254.1.1"]]
