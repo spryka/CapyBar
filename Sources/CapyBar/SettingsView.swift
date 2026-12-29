@@ -96,6 +96,17 @@ struct SettingsSection: View {
         }
     }
 
+    private static func note(on problem: IndicatorHider.Problem) -> String {
+        switch problem {
+        case .needsFile: "CapyBar lost access to the indicator’s file. Turn on Hide to choose it again."
+        case .failed: "Couldn’t hide the access indicator. Turn on Hide to try again."
+        case .stillHidden:
+            "Couldn’t bring back the access indicator. Turn on its Live Activities in System Settings › "
+                + "Privacy & Security › System & App Protection Override."
+        case .needsAdministrator: "You need an administrator account to hide the access indicator."
+        }
+    }
+
     /// One of `OptionRow.tiles`.
     @ViewBuilder
     private func tile(_ row: CubbyController.OptionRow) -> some View {
@@ -120,7 +131,7 @@ struct SettingsSection: View {
                     Check for a new version once a day: CapyBar downloads a small file from GitHub \
                     with the newest version number. Nothing about you or your apps is sent.
                     """)
-        case .shortcut, .menuBarIcon, .showsNotRunningApps, .menuBarSettings, .loginItemsSettings:
+        case .accessIndicator, .shortcut, .menuBarIcon, .showsNotRunningApps, .menuBarSettings, .loginItemsSettings:
             EmptyView()
         }
     }
@@ -139,7 +150,7 @@ struct SettingsSection: View {
             HStack(alignment: .firstTextBaseline) {
                 SectionHeader("Menu bar icons")
                 Spacer()
-                if !controller.appEntries.isEmpty {
+                if !controller.appEntries.isEmpty || CubbyController.canHideIndicator {
                     // Centred over the switches below.
                     Text("Hide")
                         .font(.caption)
@@ -149,7 +160,22 @@ struct SettingsSection: View {
                         .accessibilityHidden(true)
                 }
             }
-            Card { appList }
+            Card {
+                appList
+                if CubbyController.canHideIndicator {
+                    IndicatorRow(
+                        isHidden: Binding(
+                            get: { controller.isIndicatorHidden }, set: { controller.setIndicatorHidden($0) }),
+                        problem: controller.indicatorProblem, isFocused: controller.isFocused(.accessIndicator))
+                }
+            }
+            if let problem = controller.indicatorProblem {
+                Text(Self.note(on: problem))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, SettingsMetrics.inset)
+            }
         }
     }
 
@@ -205,14 +231,69 @@ struct SettingsSection: View {
     }
 }
 
+/// The access indicator as an app icon: blue on black in both themes, as its Live Activity.
+struct IndicatorIcon: View {
+    let size: CGFloat
+
+    /// macOS's own drawing of the indicator, from the agent that shows it.
+    private static let symbol: Image = {
+        let agent = "/System/Library/PrivateFrameworks/UniversalAccess.framework/Resources/AXVisualSupportAgent.app"
+        guard let image = Bundle(path: agent)?.image(forResource: "autonomous-control") else {
+            return Image(systemName: "square.stack.3d.up.fill")
+        }
+        return Image(nsImage: image).renderingMode(.template)
+    }()
+
+    var body: some View {
+        Self.symbol
+            .resizable()
+            .scaledToFit()
+            .frame(width: size * 0.75, height: size * 0.75)
+            // The drawing sits a little high and to the right in its frame.
+            .offset(x: -size / 64, y: size / 32)
+            .foregroundStyle(.blue)
+            .environment(\.colorScheme, .dark)
+            .frame(width: size, height: size)
+            .background(.black, in: RoundedRectangle(cornerRadius: size / 4, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// macOS's own access indicator, always the last row of the list: it isn't an app, so it
+/// can't be dragged and has no icon in the panel.
+private struct IndicatorRow: View {
+    @Binding var isHidden: Bool
+    let problem: IndicatorHider.Problem?
+    let isFocused: Bool
+
+    var body: some View {
+        SwitchRow("Hide access indicator", hint: "Appears when an app controls your Mac", isOn: $isHidden) {
+            // An app icon fills 16 of its 20 points.
+            IndicatorIcon(size: 16)
+                .frame(width: SettingsMetrics.iconSize, height: SettingsMetrics.iconSize)
+                // Under the app icons, past where their drag handles are: this row stays last.
+                .padding(.leading, AppRow.handleWidth + AppRow.spacing)
+            Text("Access indicator").lineLimit(1).fixedSize()
+            if problem != nil {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
+        }
+        .keyboardFocus(isFocused)
+        .help("Appears when an app controls your Mac. macOS calls it System & App Protection Override.")
+        .overlay(alignment: .top) {
+            Divider().padding(.leading, AppRow.handleWidth + SettingsMetrics.iconSize + 2 * AppRow.spacing)
+        }
+    }
+}
+
 private struct AppRow: View {
     let entry: CubbyController.AppEntry
     @Binding var isHidden: Bool
     let showsSeparator: Bool
     let isFocused: Bool
 
-    private static let handleWidth: CGFloat = 12
-    private static let spacing: CGFloat = 8
+    fileprivate static let handleWidth: CGFloat = 12
+    fileprivate static let spacing: CGFloat = 8
 
     var body: some View {
         // The column title "Hide" is only drawn, so the switch names the action itself.
@@ -671,6 +752,17 @@ private struct SectionHeader: View {
     }
 }
 
+/// What the icon before leaves of an icon in the stack: all but its body, 16 of its 20
+/// points, and a thin gap around it.
+private struct BesideIcon: Shape {
+    let step: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let before = rect.offsetBy(dx: -step, dy: 0).insetBy(dx: 0.5, dy: 0.5)
+        return Path(rect).subtracting(Path(roundedRect: before, cornerRadius: 5, style: .continuous))
+    }
+}
+
 /// A block of its own that opens a page of System Settings: macOS's icons for it, its
 /// name with a line under it, and an arrow that says it leaves CapyBar. Opening System
 /// Settings makes no request.
@@ -683,15 +775,18 @@ private struct SystemSettingsBlock: View {
     let action: () -> Void
     @ViewState private var isHovered = false
 
-    /// How much of an icon the next one covers.
-    private static let overlap: CGFloat = 5
+    /// From one icon to the next, which goes under it.
+    private static let step: CGFloat = 12
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                HStack(spacing: -Self.overlap) {
-                    ForEach(Array(icons.enumerated()), id: \.offset) { _, icon in
+                HStack(spacing: Self.step - SettingsMetrics.iconSize) {
+                    ForEach(Array(icons.enumerated()), id: \.offset) { index, icon in
                         ItemIcon(icon: icon, size: SettingsMetrics.iconSize)
+                            // Nothing lies over the first: the cut falls beside it.
+                            .mask(BesideIcon(step: index == 0 ? SettingsMetrics.iconSize : Self.step))
+                            .zIndex(Double(-index))
                     }
                 }
                 VStack(alignment: .leading, spacing: 1) {

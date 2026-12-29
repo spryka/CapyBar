@@ -465,7 +465,7 @@ kbd {
   gap: 40px clamp(32px, 6vw, 88px);
   margin: 48px 0 0;
 }
-.promises div { display: grid; grid-template-columns: 44px 1fr; gap: 0 16px; }
+.promises div { display: grid; grid-template: auto 1fr / 44px 1fr; gap: 0 16px; }
 .promises dt { font: 700 1.375rem/1.25 var(--display); grid-column: 2; }
 .promises dd { margin: 6px 0 0; color: var(--ink-soft); grid-column: 2; }
 .promises svg {
@@ -733,6 +733,14 @@ footer a:hover { color: var(--belly); }
         </div>
       </article>
 
+      <article class="feature">
+        <div class="shot"><img src="media/access-indicator.gif" width="740" height="432" loading="lazy" alt="Turning on Hide for Access indicator in CapyBar's settings removes the blue indicator from the menu bar."></div>
+        <div>
+          <h3>Hide the macOS 27.3 access indicator</h3>
+          <p>From macOS 27.3, a blue pill or a white icon shows when an app controls your Mac: System &amp; App Protection Override. One switch hides both. Off by default. <a href="hide-protection-override-indicator/">How to hide it</a></p>
+        </div>
+      </article>
+
       <ul class="also">
         <li><b>macOS's own icons keep working</b><span>Focus, Live Activities, Control Center and the mic and camera indicator stay.</span></li>
         <li><b>Set it up without the mouse</b><span>Arrow keys, <kbd>Space</kbd> to switch a row, <kbd>⌥</kbd><kbd>↑</kbd> to reorder.</span></li>
@@ -749,17 +757,17 @@ footer a:hover { color: var(--belly); }
         <div>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg>
           <dt>Light</dt>
-          <dd>Native Swift with no third-party libraries. A 0.6 MB download that uses no CPU while idle.</dd>
+          <dd>Native Swift, no third-party libraries. 0.6 MB, 0% CPU when idle.</dd>
         </div>
         <div>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="7.5" r="1.4" fill="currentColor" stroke="none"/><path d="M8.5 10.5h7M12 10.5V18M9.5 18l2.5-3.5 2.5 3.5"/></svg>
           <dt>Minimal permissions</dt>
-          <dd>Accessibility, to see and click menu bar icons, and access to one file, macOS's menu bar list. It never asks to record your screen or monitor your keyboard.</dd>
+          <dd>No screen or keyboard recording, no Full Disk Access.</dd>
         </div>
         <div>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg>
           <dt>Private</dt>
-          <dd>No analytics, no accounts. It goes online only to check for updates, if you allow it.</dd>
+          <dd>No analytics, no accounts. Online only to check for updates, if you allow it.</dd>
         </div>
         <div>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4.5V9h4.5"/></svg>
@@ -803,12 +811,12 @@ footer a:hover { color: var(--belly); }
         <p>Hide the icons you don't need every day, and the rest fit next to the notch again. The hidden ones wait in a panel under CapyBar's icon.</p>
       </details>
       <details>
-        <summary>Is CapyBar an alternative to Bartender, Ice or Hidden Bar?</summary>
-        <p>Yes, for the main job: choosing which icons are shown. CapyBar is free, native and lightweight. It hides whole apps rather than single icons.</p>
+        <summary>Why does CapyBar ask me to choose a file?</summary>
+        <p>It's macOS's menu bar list, the protected file that holds the Allow in the Menu Bar switches from System Settings › Menu Bar. CapyBar changes only those switches. To hide the access indicator, it also asks for the file where macOS keeps that setting.</p>
       </details>
       <details>
-        <summary>Why does CapyBar ask me to choose a file?</summary>
-        <p>It's macOS's menu bar list, the protected file that holds the Allow in the Menu Bar switches from System Settings › Menu Bar. CapyBar changes that one file and nothing else.</p>
+        <summary>How do I remove the System &amp; App Protection Override icon?</summary>
+        <p>In CapyBar's settings, turn on Hide for Access indicator. It hides the blue indicator and the white icon that macOS 27.3 leaves in its place. You then no longer see when an app controls your Mac. <a href="hide-protection-override-indicator/">Step by step, and what macOS can do itself</a>.</p>
       </details>
       <details>
         <summary>Why does an icon I hid still show?</summary>
@@ -824,7 +832,7 @@ footer a:hover { color: var(--belly); }
       </details>
       <details>
         <summary>Why are the macOS warnings so scary?</summary>
-        <p>From macOS 27.3, every app that controls other apps gets these warnings. They list everything the permission could allow, not what CapyBar does. CapyBar only finds menu bar icons and opens their menus. Apart from macOS's menu bar list, it doesn't read your files, messages or what you type. <a href="https://github.com/stepn1k/CapyBar/blob/main/SECURITY.md#what-capybar-can-access">See everything CapyBar can access</a>.</p>
+        <p>From macOS 27.3, every app that controls other apps gets these warnings. They list everything the permission could allow, not what CapyBar does. CapyBar only finds menu bar icons and opens their menus. Apart from the macOS settings files you choose, it doesn't read your files, messages or what you type. <a href="https://github.com/stepn1k/CapyBar/blob/main/SECURITY.md#what-capybar-can-access">See everything CapyBar can access</a>.</p>
       </details>
       <details>
         <summary>Is it really free?</summary>

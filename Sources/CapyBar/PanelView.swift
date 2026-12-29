@@ -106,6 +106,10 @@ struct PanelView: View {
                     Divider()
                     SettingsSection(controller: controller)
                 }
+            } else if controller.isReady {
+                IndicatorAccessView(
+                    failed: controller.indicatorChoiceFailed, choose: controller.chooseIndicatorFile,
+                    cancel: controller.cancelIndicatorFile)
             } else {
                 notReadyContent
             }
@@ -114,7 +118,7 @@ struct PanelView: View {
 
     nonisolated static let space = "panel"
 
-    private var isReady: Bool { controller.isReady }
+    private var isReady: Bool { controller.isReady && !controller.asksForIndicatorFile }
 
     private var hasRows: Bool {
         controller.menuBarProblem != nil || controller.vpn != nil

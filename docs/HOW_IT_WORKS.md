@@ -4,7 +4,7 @@
 
 System Settings › Menu Bar › Allow in the Menu Bar has a switch for every app that has shown a menu bar item. Switching an app off removes its items and nothing else. CapyBar hides an app by switching it off there, and shows it again by switching it back on.
 
-Up to 0.10 CapyBar held a private MenuBarAgent "assessment mode" assertion instead. macOS 27.4 beta 1 refuses it to apps without a private Apple entitlement ([#21](https://github.com/stepn1k/CapyBar/issues/21)), so from 0.11 CapyBar uses the switches on every version of macOS 27. They hide only the apps you pick: Focus, Live Activities, Now Playing and the camera and microphone indicator stay, and the clock opens Notification Center as usual.
+The switches hide only the apps you pick: Focus, Live Activities, Now Playing and the camera and microphone indicator stay, and the clock opens Notification Center as usual.
 
 ### The list
 
@@ -19,25 +19,37 @@ The data is an array that alternates keys and entries. A key names the app Syste
 
 - CapyBar writes through CFPreferences with the file's absolute path as the domain, which is what `defaults write <path>` does. That goes through cfprefsd, and MenuBarAgent applies the change within about a second. `UserDefaults(suiteName: "group.com.apple.controlcenter")` would not work: it needs Apple's app-group entitlement and reads another file.
 - CFPreferences keeps what it read, and MenuBarAgent adds entries while CapyBar runs, so CapyBar synchronizes before every read. A list written back from a stale copy would drop those entries.
-- MenuBarAgent creates every entry; an entry written from scratch is ignored and replaced. So CapyBar only flips `isAllowed` on entries that exist and writes everything else back as it read it, in the same format (`TrackedApplications`).
-- An entry is keyed by the app System Settings shows, which is not always the process that draws the item: a helper in `Contents/Library/LoginItems` is listed only among its outer app's item locations. CapyBar finds an app's entry by its key or, with none of its own, by a bundle ID among the item locations (a helper listed under an entry CapyBar already switches for another hidden app takes no other entry). One entry can switch several processes' items, so they hide and show together: hiding one app in CapyBar hides the apps that share its switch too, and every app a switch CapyBar turned off covers joins the cubby, also one that turns out to share it later.
-- Showing an app or opening its menu targets its own switch. A helper with a single owner uses that owner's switch. If several owners list the helper, clicking it can bring back switches CapyBar turned off, but leaves switches you turned off alone.
-- The panel follows the order of the rows in settings. A helper and its single owner use the same position. If the order saved by 0.10 names only the helper, its owner inherits that position.
-- CapyBar skips Apple's own entries, its own entry and keys it can't record (empty or longer than 255 bytes). It also skips a key listed twice with different values, unless it already has a record for that key. In that case restoring switches both on. An app listed only under skipped entries gets a note in the panel.
+- MenuBarAgent creates every entry; an entry written from scratch is ignored and replaced. So CapyBar only flips `isAllowed` on entries that exist (except the [access indicator's](#the-access-indicator)) and writes everything else back as it read it, in the same format (`TrackedApplications`).
+- One entry can switch several processes' items, and they hide and show together. An entry is keyed by the app System Settings shows; a helper in `Contents/Library/LoginItems` that draws the item is listed only among that app's item locations. So CapyBar finds an app's entry by its key, or else by a bundle ID among the item locations. Every app that a switch CapyBar turned off covers joins the cubby, also one that turns out to share it later.
+- Showing an app or opening its menu targets its own switch, or for a helper its owner's. The panel follows the order of the rows in settings, where a helper and its single owner share a position.
+- CapyBar skips Apple's own entries (again except the access indicator's) and its own. An app listed only under skipped entries gets a note in the panel.
+
+Rare cases:
+
+- A helper listed under several owners: clicking it can bring back switches CapyBar turned off, but leaves switches you turned off alone. If CapyBar already switches one of the owners for another hidden app, the helper takes no other entry.
+- A key CapyBar can't record (empty or longer than 255 bytes) is skipped. So is a key listed twice with different values, unless CapyBar already has a record for it; then restoring switches both on.
 - If the list doesn't decode (not data, not an array of pairs), hiding turns off and the list is never written. If one entry looks different (not a dictionary, no real `isAllowed`), hiding turns off too, and CapyBar still switches back on the entries it switched off, writing the odd entry back as read. What it can't switch back on, the panel points to System Settings › Menu Bar for. A missing file or key means MenuBarAgent hasn't made the list yet; opening Menu Bar settings once makes it.
 
 ### What CapyBar keeps
 
-Before every write CapyBar records, in its own preferences (`switchedOffEntries`), each entry it is about to switch off or on (write-ahead), and after reading the list back it finalizes the record. It records only entries it found on and switched off itself, so an app you switched off in System Settings is never switched on by CapyBar, unless you show that app in CapyBar. Opening such an app's menu from the panel may switch it on for a moment; it goes back off when the menu closes (or at Quit) and is never recorded. That loan is kept only in memory: a crash while the menu is open leaves the switch on, and if the app is also hidden in CapyBar, the next launch switches it off as CapyBar's own, so a later Quit switches it on.
+CapyBar switches back on only what it switched off itself. It keeps a record of those entries in its own preferences (`switchedOffEntries`), so an app you switched off in System Settings stays off unless you show it in CapyBar.
 
-CapyBar flushes the record and checks that every planned change to it was saved. It reads the system list again just before writing. If the plan changes, CapyBar rolls back the pending record and tries once more with the fresh list. A second conflict leaves the list alone until the next check. Unrelated edits are kept. Another writer can still change the list in the short gap between that last read and the write.
+Each write goes in this order:
 
-At every launch, and after each event in [Reliability](RELIABILITY.md), CapyBar compares the list with the record and what you want:
+1. Record the entries about to change, flush the record and check that it was saved.
+2. Read the list again. If the plan changed, roll the record back and try once more with the fresh list; after a second conflict, leave the list alone until the next check.
+3. Write the list, read it back and finalize the record.
 
-- An entry it switched off and you still hide stays off; one you no longer hide is switched on.
-- When an entry CapyBar switched off comes back on, CapyBar accepts your choice on the first successful check at launch or after a gap in list access. During normal operation it uses a clue. If System Settings is in front or left the front within the last 5 seconds, CapyBar shows the app again. Otherwise it assumes MenuBarAgent re-created the entry with its default value and hides the app again.
-- A record whose entry is gone stays, marked `gone`, since MenuBarAgent lists removed entries again. If it lists the entry again on (a new entry is allowed by default), that isn't your choice: an app you still hide is switched off again.
-- After switching an entry back on, CapyBar marks it `released` until it sees the app or its helper in the bar. If the switch goes off while System Settings is active or within the same 5-second window, CapyBar respects that change. Otherwise it treats an early "off" as a stale write from MenuBarAgent and restores the switch.
+Unrelated edits are kept, except one that lands in the short gap between that last read and the write.
+
+At every launch, and after each event in [Reliability](RELIABILITY.md), CapyBar compares the list with the record and what you want: an entry it switched off stays off while you hide the app, and is switched on once you don't.
+
+Exceptions, when a switch isn't as CapyBar left it:
+
+- **An entry it switched off is on again.** If System Settings is in front, or was within the last 5 seconds, that is your choice and CapyBar shows the app. Otherwise MenuBarAgent re-created the entry with its default value, and CapyBar hides the app again. On the first successful check at launch, or after a gap in list access, it can't tell and accepts the change as yours.
+- **The entry is gone.** The record stays, marked `gone`, since MenuBarAgent lists removed entries again. It lists them as on, which isn't your choice: an app you still hide is switched off again.
+- **An entry it switched back on is off again.** CapyBar marks such an entry `released` until it sees the app or its helper in the bar. Until then, an "off" within the same System Settings window is your choice; any other is a stale write from MenuBarAgent, and CapyBar restores the switch.
+- **An app you switched off yourself, opened from the panel.** It may be switched on for a moment and goes back off when the menu closes (or at Quit). This is never recorded, so a crash while the menu is open leaves the switch on. If the app is also hidden in CapyBar, the next launch switches it off as CapyBar's own, and a later Quit switches it on.
 
 When you show an app, its settings row stays put until you close the panel. If the write fails, the app stays in the cubby so you can try again.
 
@@ -49,35 +61,55 @@ An app has an entry once MenuBarAgent lists it, usually as soon as its item firs
 
 ### When the menu bar stops following the list
 
-MenuBarAgent can stop applying changes until it is restarted: the file has the new value and every item stays. A switched-off item has no place left in MenuBarAgent's own windows (a folded one still has), so 1.5 s after switching apps off CapyBar asks MenuBarAgent through Accessibility which processes still have one. If a switched-off app does, the panel offers **Restart Menu Bar**. Only a click on it restarts MenuBarAgent; launchd starts it again at once.
+MenuBarAgent can stop applying changes until it is restarted: the file has the new value and every item stays. A switched-off item has no place left in MenuBarAgent's own windows (a folded one still has), so 4 s after switching apps off CapyBar asks MenuBarAgent through Accessibility which processes still have one. If a switched-off app does, the panel offers **Restart Menu Bar**. The icons usually leave within a second, but can take about two when a Live Activity has just appeared. If they leave even later, the offer goes away at the next check or when you open the panel. Only a click on it restarts MenuBarAgent; launchd starts it again at once.
 
 A stalled MenuBarAgent can also leave an icon hidden when its switch says "on", then write the old value back on its next save. CapyBar checks for the icon 1.5 seconds after restoring the switch. A place in the bar counts even if the icon is folded behind the overflow arrow. If the app publishes an item with no place in the bar, the panel offers **Restart Menu Bar**. If the app is closed, CapyBar checks again when it or its helper starts. Opening the panel also checks for returning icons. Hiding another app never confirms a return.
 
 When you quit, CapyBar waits for this check if it can check any running apps. If icons are missing, it offers to restart the menu bar. Uninstall stops if icons are missing or a temporary switch change is still outstanding. After logout or `kill` the next launch checks the remaining records.
 
+## The access indicator
+
+From macOS 27.3 an indicator, "System & App Protection Override", shows while apps use Accessibility. The agent `AXVisualSupportAgent` draws it in two parts, and each needs its own way to hide. It is off by default, and its row shows only where macOS has the indicator (`IndicatorHider`).
+
+**The blue Live Activity** has a switch per app in System Settings. CapyBar turns it off through the function System Settings uses (`_AXAPIUsageSetLiveActivityHiddenForClient` in libAccessibility) for itself and every app macOS lists as using Accessibility, and checks again when the Live Activity shows for a new one. macOS keeps this in [a file of its own](../SECURITY.md#what-capybar-can-access). An app that may not open that file still gets "success" and nothing is saved, so CapyBar asks for the file when you turn on Hide, and reads every write back through a separate `defaults` process. An app you show again in System Settings stays shown.
+
+**The white icon** comes in its place. MenuBarAgent ignores an entry for it that is already off when the icon appears; only a change from on to off after that removes it. So the entry stays on until MenuBarAgent has the icon, and goes off right then. Only the system log tells when that is, so while hiding is on CapyBar reads a `log stream` filtered to those few messages (`IndicatorWatch`), which macOS allows only administrators. MenuBarAgent has no entry for the indicator until something makes one, and takes this one from CapyBar.
+
+CapyBar records what it changes before writing it (`accessIndicatorClients`, `accessIndicatorEntryBefore`). Turning Hide off, **Show All Icons**, losing Accessibility, Quit, an Option-held launch and Uninstall put both parts back. After a crash or force quit the white icon shows again the next time macOS draws it, since its entry is already off; the Live Activity stays hidden until CapyBar starts again. If access to the file goes, the white icon comes back, the switch shows off and the app list says why.
+
 ## Permission
 
-CapyBar needs two things: Accessibility, and access to the one list file.
+CapyBar needs two things: Accessibility, and access to the one list file. Hiding the [access indicator](#the-access-indicator) takes a second file.
 
 **Accessibility.** CapyBar hides icons only with full Accessibility access, and switches back on what it switched off the moment access goes. On macOS 27.0–27.2 it checks `AXIsProcessTrusted()`. macOS 27.3 split the grant into "System & App Protection Override" (every app) and a grant for chosen apps, and `AXIsProcessTrusted()` is true for either. CapyBar reads and presses every app's icons, so on 27.3 it also checks the all-applications target with `AXIsProcessTrustedWithOptions`; a grant for some apps only hides nothing. 27.3 also no longer shows the system's request to an app like CapyBar, so the panel walks you through adding it to the list by hand.
 
 CapyBar hears about changes from the `com.apple.accessibility.api` notification. macOS may post nothing when the list in System Settings changes, so while those steps are on screen CapyBar also checks once a second, and stops when access arrives, the panel closes or you switch to another app.
 
-**The list file.** The container is protected (app data protection). Without access, reading it through CFPreferences gives an empty domain, which CapyBar takes as "needs access" when the file exists. CapyBar opens an Open panel on the file's folder with only that file enabled; picking it and clicking **Allow** lets CapyBar read and write that one file, and nothing else in the container. CapyBar keeps a security-scoped bookmark of it and renews access from it at launch. Full Disk Access also opens the file, but CapyBar never asks for it. If access goes while apps are switched off, the panel asks for the file again; until then those apps stay off (System Settings › Menu Bar switches them on).
+**The list file.** The container is protected (app data protection), so you pick the file once in an Open panel; [Security](../SECURITY.md#what-capybar-can-access) says what that lets CapyBar do. Without access, reading the file through CFPreferences gives an empty domain, which CapyBar takes as "needs access" when the file exists. CapyBar renews access from its bookmark at launch. If access goes while apps are switched off, the panel asks for the file again; until then those apps stay off (System Settings › Menu Bar switches them on).
 
 ## Opening a hidden item
 
-A switched-off app still holds its item in its own `AXExtrasMenuBar`, with its menu under it. A left click on a hidden item first tries to open that menu without the icon coming back. CapyBar reads it at that moment, for that app only (titles, enabled, checkmark, separators, submenus; at most 4 levels and 300 entries, within 1 s). Reading it makes the app update it, as before opening. CapyBar shows its own copy at the clicked icon, over the panel. Choosing an entry presses the app's original menu item (`AXPress`), so the app does exactly what its own menu would, and its icon stays hidden. An app whose icon is not hidden (as with the VPN row) gets its real menu at its own icon.
+A switched-off app still holds its item in its own `AXExtrasMenuBar`, with its menu under it. On a left click CapyBar tries three ways, and goes on to the next only if nothing opened:
 
-If the app refuses the press, CapyBar opens the item as below; a press that times out counts as done (the app may be showing a dialog), so an entry never runs twice. Each click logs the way it took and why (`menu of` in the `controller` category).
+1. **A copy of the menu.** CapyBar reads the menu at that moment, for that app only, and shows its own copy at the clicked icon, over the panel (`MenuCopy`). Choosing an entry presses the app's original menu item (`AXPress`), so the app does exactly what its own menu would. The icon stays hidden.
+2. **A press in place.** An item with nothing readable (a popover or window, or a menu attached only on click), or one whose app refused the press on a menu entry, is pressed where it was last drawn. That opens most menus and popovers with the icon still hidden. CapyBar waits up to about a second for a window to open or the app to come to the front (`MenuBarGeometry` says which windows count).
+3. **The icon, for a moment.** CapyBar switches the app on, waits for MenuBarAgent to draw the icon and checks that nothing opened late in the meantime. Then it presses the icon with `AXPress` or a real click, and switches it off again once the menu closes.
 
-An item with nothing readable (a popover or window instead of a menu, or a menu attached only on click) is pressed where it was last drawn, which opens most menus and popovers without the icon coming back. CapyBar then waits up to about a second for something to show: a window of the app hanging from the menu bar, a new window of the app elsewhere that covers the menu bar or sits at the menu level (a launcher such as Claude's Quick Entry, which covers the whole screen), or the app coming to the front (`MenuBarGeometry`). Windows that were already on screen, floating panels and windows that show nothing don't count.
-
-If nothing showed, CapyBar switches the app on for a moment and waits for MenuBarAgent to draw the icon. Before pressing again it checks the original window list and whether the app came to the front. That catches a popover or launcher that opened late. If needed, CapyBar presses the visible icon with `AXPress` or a real click and switches it off again once the menu closes. Each left click starts fresh. A right click goes straight to the visible icon and sends a real right click.
-
-When the bar is full, macOS folds some icons behind an overflow arrow, and their apps publish no status item until the icon is drawn. CapyBar finds them through MenuBarAgent's own windows instead: each app with a place in the bar shows up there as an element owned by its process, and CapyBar records only that process ID. Such apps stay in the panel and can be hidden like any other. If a hidden app's icon is folded when it is switched on for a moment, CapyBar presses the overflow arrow (`AXPress` on MenuBarAgent's element), so the folded icons are drawn and you see which one opens, presses the icon like any other and collapses the arrow again once the menu closes. An arrow you expanded yourself is left as it is. If the icon is still not drawn, CapyBar presses the app's own element in its MenuBarAgent slot, which opens the menu where the icon is folded; a right click has no Accessibility form and skips this step. A press that was delivered is never repeated another way, so an icon that acts on a click acts once (`FoldedOpener`). Only if neither works does CapyBar say the menu bar has no room. If the icon is drawn but a window lies over it, CapyBar doesn't press it and says a window covers it.
+A right click goes straight to the visible icon and sends a real right click. An app whose icon is not hidden (as with the VPN row) gets its real menu at its own icon. A press on a menu entry that times out counts as done (the app may be showing a dialog), so an entry never runs twice. Each click logs the way it took and why (`menu of` in the `controller` category).
 
 The panel shows app icons, not captures of the menu bar glyphs, so CapyBar never needs Screen Recording.
+
+### Icons behind the overflow arrow
+
+When the bar is full, macOS folds some icons behind an overflow arrow, and their apps publish no status item until the icon is drawn. CapyBar finds them through MenuBarAgent's own windows, where each app with a place in the bar has an element owned by its process; it records only that process ID. Such apps stay in the panel and can be hidden like any other.
+
+If the icon is folded when CapyBar switches the app on for a moment (`FoldedOpener`):
+
+1. CapyBar presses the overflow arrow, so the folded icons are drawn and you see which one opens. It presses the icon like any other and collapses the arrow once the menu closes. An arrow you expanded yourself stays expanded.
+2. If the icon is still not drawn, CapyBar presses the app's own element in MenuBarAgent's window, which opens the menu where the icon is folded. A right click has no Accessibility form and skips this step.
+3. If neither works, CapyBar says the menu bar has no room.
+
+A delivered press is never repeated another way, so an icon that acts on a click acts once. If a window lies over a drawn icon, CapyBar doesn't press it and says a window covers it.
 
 ## VPN
 
@@ -95,4 +127,4 @@ The search field is an ordinary macOS text field, so typing works in every langu
 
 CapyBar runs from `/Applications`, `~/Applications` or another folder you choose, for example with Homebrew’s `--appdir`. A downloaded copy installs itself into `/Applications` on first install, wherever it was opened from. For an update, CapyBar looks for an existing installation, including closed copies registered with macOS, and updates it in its own folder. If macOS launches a copy in `/Applications` or `~/Applications` from a temporary read-only folder (App Translocation), CapyBar reopens it from its original location; a translocated copy from any other folder counts as a download.
 
-One copy hides icons at a time. Of two installed copies, it is the one macOS selects for CapyBar’s bundle ID; a copy in Downloads or the Trash doesn’t count. While two copies run, neither hides anything new. The copy that switched apps off returns any switches it temporarily enabled and restores the rest when it quits. If it has gone, the remaining copy or the next launch uses the record to recover those switches. Uninstall waits until the other copy quits.
+One copy hides icons at a time. Of two installed copies, it is the one macOS selects for CapyBar’s bundle ID; a copy in Downloads or the Trash doesn’t count. While two copies run, neither hides anything new, and only the one that was running first may write the list and the record: it returns any switches it temporarily enabled and restores the rest when it quits. Once a copy runs alone, it takes over and recovers switches from the record, also after the other crashed. Uninstall waits until the other copy quits.

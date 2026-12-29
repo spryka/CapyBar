@@ -38,16 +38,9 @@
   <img src="docs/demo.gif" width="480" alt="Switching on apps in CapyBar's settings removes their icons from the menu bar. Clicking the capybara shows them in a panel.">
 </p>
 
-CapyBar removes the icons of the apps you choose from the menu bar. Click the capybara to see them and use them like before. With fewer icons, the ones hidden behind the notch fit again.
+Turn on Hide for an app and its icon leaves the menu bar. Click the capybara to see the hidden icons and use them like before. With fewer icons, the ones stuck behind the notch fit again.
 
 ## Features
-
-- **Hide the icons you pick.** Turn on Hide for an app and its icon leaves the menu bar. Turn it off to bring the icon back.
-- **macOS's own icons keep working.** Focus, Live Activities like the music that's playing, Control Center and the mic and camera indicator stay in the menu bar. The clock still opens Notification Center.
-- **Open hidden icons from the panel.** Click the capybara, then an icon, and its menu opens.
-- **Search from the keyboard.** Set a shortcut, type a few letters, press <kbd>Return</kbd>.
-- **See your VPN.** The capybara wears a small shield while a VPN is on.
-- **Pick its icon.** Keep the capybara, or switch to a chevron, a dot, an ellipsis or a grid in settings.
 
 <table>
   <tr>
@@ -72,6 +65,13 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
     </td>
   </tr>
   <tr>
+    <td width="55%" align="center"><br><img src="docs/access-indicator.gif" width="100%" alt="Turning on Hide for Access indicator in CapyBar's settings removes the blue indicator from the menu bar."><br><br></td>
+    <td width="45%" valign="middle">
+      <h3>Hide the macOS 27.3 access indicator</h3>
+      <p>From macOS 27.3, a blue pill or a white icon shows when an app controls your Mac: System &amp; App Protection Override. One switch hides both. Off by default. <a href="https://stepn1k.github.io/CapyBar/hide-protection-override-indicator/">How to hide it</a></p>
+    </td>
+  </tr>
+  <tr>
     <td width="55%" align="center"><br><img src="docs/menu-bar-icon.png" width="100%" alt="The menu of the CapyBar icon setting: Capybara, Chevron, Dot, Ellipsis and Grid."><br><br></td>
     <td width="45%" valign="middle">
       <h3>Pick its icon</h3>
@@ -89,11 +89,13 @@ CapyBar removes the icons of the apps you choose from the menu bar. Click the ca
 
 ## Good to know
 
-- **Light.** Native Swift with no third-party libraries. Uses no CPU while idle.
-- **macOS's own switches.** CapyBar hides an app by switching it off in System Settings › Menu Bar, so it works on macOS 27.4 too.
-- **Minimal permissions.** Accessibility, to see and click menu bar icons, and access to one file, macOS's menu bar list. It never asks to record your screen or monitor your keyboard.
-- **Private.** No analytics, no accounts. Goes online only to check for updates, if you allow it.
-- **Safe to quit.** Quit CapyBar and every icon comes back. Hidden icons stay hidden after sleep, restarts and app updates.
+- **Light.** Native Swift, no third-party libraries.
+- **0% CPU when idle.** No background timers.
+- **Built on macOS's own setting.** System icons work as usual.
+- **Minimal permissions.** No screen or keyboard recording, no Full Disk Access.
+- **Private.** No analytics, no accounts. Online only to check for updates, if you allow it.
+- **Safe to quit.** Quit CapyBar and every icon comes back.
+- **Stays put.** Hidden icons stay hidden after sleep, restarts and app updates.
 
 ## Install
 
@@ -130,7 +132,13 @@ Yes, for the main job: choosing which icons are shown. CapyBar is free, native a
 <details>
 <summary><b>Why does CapyBar ask me to choose a file?</b></summary>
 
-It's macOS's menu bar list, the protected file that holds the Allow in the Menu Bar switches from System Settings › Menu Bar. CapyBar changes that one file and nothing else.
+It's macOS's menu bar list, the protected file that holds the Allow in the Menu Bar switches from System Settings › Menu Bar. CapyBar changes only those switches. To hide the access indicator, it also asks for the file where macOS keeps that setting.
+</details>
+
+<details>
+<summary><b>How do I remove the System &amp; App Protection Override icon?</b></summary>
+
+In CapyBar's settings, turn on Hide for Access indicator. It hides the blue indicator and the white icon that macOS 27.3 leaves in its place. You then no longer see when an app controls your Mac. [Step by step, and what macOS can do itself](https://stepn1k.github.io/CapyBar/hide-protection-override-indicator/).
 </details>
 
 <details>
@@ -154,7 +162,7 @@ It can. Apple doesn't document how macOS stores the Allow in the Menu Bar switch
 <details>
 <summary><b>Why are the macOS warnings so scary?</b></summary>
 
-From macOS 27.3, every app that controls other apps gets these warnings. They list everything the permission could allow, not what CapyBar does. CapyBar only finds menu bar icons and opens their menus. Apart from macOS's menu bar list, it doesn't read your files, messages or what you type. [See everything CapyBar can access](SECURITY.md#what-capybar-can-access).
+From macOS 27.3, every app that controls other apps gets these warnings. They list everything the permission could allow, not what CapyBar does. CapyBar only finds menu bar icons and opens their menus. Apart from the macOS settings files you choose, it doesn't read your files, messages or what you type. [See everything CapyBar can access](SECURITY.md#what-capybar-can-access).
 </details>
 
 <details>

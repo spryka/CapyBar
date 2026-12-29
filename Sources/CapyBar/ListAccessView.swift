@@ -30,7 +30,9 @@ struct ListAccessView: View {
                 title: "What’s in this list",
                 text: "The Allow in the Menu Bar switches from System Settings. CapyBar switches an app off "
                     + "here to hide its icon and changes nothing else.")
-            footer
+            FileStepButtons(
+                cancelHelp: "Close the panel",
+                chooseHelp: "Open the folder with the menu bar list already selected", cancel: cancel, choose: choose)
         }
         .font(.system(size: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -67,19 +69,76 @@ struct ListAccessView: View {
             Text(detail).fixedSize(horizontal: false, vertical: true)
         }
     }
+}
 
-    private var footer: some View {
+/// Asks for the file behind the blue half of macOS's access indicator, only after the user
+/// turned on Hide for it. Says what hiding it costs before anything changes.
+struct IndicatorAccessView: View {
+    /// The user picked a file and CapyBar still can't write it.
+    let failed: Bool
+    let choose: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(failed ? "CapyBar still can’t open the file" : "Hide the access indicator")
+                    .font(.system(size: 15, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(
+                    failed
+                        ? "Try choosing the file again."
+                        : "macOS keeps this setting in a file, so CapyBar needs your OK to change it."
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 7) {
+                if failed {
+                    GrantStep(
+                        number: 1, text: "Click **Choose File**, then select **com.apple.universalaccess.plist**.",
+                        spoken: "Click Choose File, then select com.apple.universalaccess.plist.")
+                } else {
+                    GrantStep(number: 1, text: "Click **Choose File**.", spoken: "Click Choose File.")
+                }
+                GrantStep(number: 2, text: "The file is already selected. Click **Allow**.")
+            }
+            HStack(spacing: 10) {
+                IndicatorIcon(size: 26)
+                Text("You won’t see this icon when an app controls your Mac. You can change this anytime.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(10)
+            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityElement(children: .combine)
+            FileStepButtons(
+                cancelHelp: "Keep the indicator",
+                chooseHelp: "Open the folder with the file already selected", cancel: cancel, choose: choose)
+        }
+        .font(.system(size: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 2)
+    }
+}
+
+private struct FileStepButtons: View {
+    let cancelHelp: String
+    let chooseHelp: String
+    let cancel: () -> Void
+    let choose: () -> Void
+
+    var body: some View {
         HStack(spacing: 8) {
             Button(action: cancel) { Text("Cancel").frame(maxWidth: .infinity, minHeight: 18) }
                 .controlSize(.large)
                 .frame(width: 80)
-                .help("Close the panel")
+                .help(cancelHelp)
             Button(action: choose) {
                 Text("Choose File…").font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity, minHeight: 18)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .help("Open the folder with the menu bar list already selected")
+            .help(chooseHelp)
         }
         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
     }

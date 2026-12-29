@@ -154,8 +154,7 @@ jobs:
 
   release:
     needs: build
-    # Also on a re-run of a released commit, so the cleanup below still happens.
-    if: needs.build.result == 'success'
+    if: needs.build.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -169,17 +168,14 @@ jobs:
       PREVIOUS: ${{ needs.build.outputs.previous }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.build.outputs.skip != 'true'
         with:
           name: release
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: needs.build.outputs.skip != 'true'
         with:
           subject-path: CapyBar.zip
 
       - name: Publish
-        if: needs.build.outputs.skip != 'true'
         # GitHub always adds the "Source code" archives to a release; the notes lead
         # with a direct link to the app so nobody has to find it among them.
         run: |
@@ -200,7 +196,7 @@ jobs:
           ### Install
 
           1. Unzip **CapyBar.zip** and open **CapyBar.app**. It moves itself to **Applications**.
-          2. Follow the steps in CapyBar to grant access and choose the menu bar list. Coming from 0.10 or earlier, CapyBar asks for the list once; later updates keep both.
+          2. Follow the steps in CapyBar to grant access and choose the menu bar list. Updates keep both.
 
           Updating? Open the new version the same way: it replaces the old one.
 
@@ -234,10 +230,3 @@ jobs:
             --title "CapyBar $VERSION" \
             --latest \
             --notes-file notes.md
-
-      # One-time cleanup of the old rolling release; safe to remove afterwards.
-      - name: Remove the legacy "latest" release
-        run: |
-          if gh release view latest >/dev/null 2>&1; then
-            gh release delete latest --cleanup-tag --yes
-          fi

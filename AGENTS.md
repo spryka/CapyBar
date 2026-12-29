@@ -22,6 +22,7 @@ scripts/bundle.sh                                                            # b
 | Which apps are switched off | `CapyBarCore/Allowlist.swift` |
 | The Allow in the Menu Bar list (format, reading, writing) | `CapyBarCore/TrackedApplications.swift`, `AllowListStore.swift` |
 | Record of switches, reconcile, restore | `CapyBarCore/SwitchLedger.swift`, `MenuBarSwitches.swift`; quit, Uninstall and Option launch wired in `CapyBar/CubbyController.swift`, `AppDelegate.swift` |
+| Access indicator: blue Live Activity, white icon, log events | `CapyBarCore/IndicatorHider.swift`, `LiveActivityStore.swift`, `IndicatorWatch.swift`; wired in `CapyBar/CubbyController.swift`, row in `SettingsView.swift`, file step in `ListAccessView.swift` |
 | Accessibility grant and its setup steps | `CapyBarCore/AccessibilityTrust.swift`, `AccessSetup.swift`, `CapyBar/AccessSetupView.swift` |
 | Access to the list file | `CapyBarCore/ListFileAccess.swift`, `CapyBar/ListFilePicker.swift`, `ListAccessView.swift` |
 | Re-checking after events, the stall check and Restart Menu Bar | `CapyBarCore/SwitchKeeper.swift`, `MenuBarStall.swift`, `MenuBarAgentWatch.swift`, `ListFileWatch.swift`; events wired in `CapyBar/CubbyController.swift` |
@@ -39,7 +40,7 @@ scripts/bundle.sh                                                            # b
 | Tests | `CapyBarTests/<Area>Tests.swift`. List new test functions in `suites` in `CapyBarTests/main.swift` (the full run fails if one is missing); throwaway settings via `withTestDefaults`, time via `ManualClock` |
 | Build, CI, releases | `scripts/bundle.sh`, `scripts/next-version.sh`, `.github/workflows/` (the steps are explained in comments in `release.yml`) |
 | App icon | `scripts/make-icon.swift` (compresses with `pngquant` if installed) |
-| Website (stepn1k.github.io/CapyBar) | `site/index.html` (one static page, no build step, no trackers; `site/media` links to `docs/`), deployed by `.github/workflows/pages.yml` |
+| Website (stepn1k.github.io/CapyBar) | `site/index.html` and `site/hide-protection-override-indicator/index.html` (static pages, no build step, no trackers; `site/media` links to `docs/`), deployed by `.github/workflows/pages.yml` |
 
 `CapyBarCore` contains no UI. Put logic there so it can be tested with fakes. `CapyBar` holds the AppKit/SwiftUI app.
 
@@ -51,10 +52,10 @@ scripts/bundle.sh                                                            # b
   - Reconcile with the ledger at every launch: that is the only recovery from a crash or force quit, after which hidden icons stay hidden until CapyBar starts again. Never add another state that leaves icons hidden without CapyBar running, and no watchdog or helper process.
   - Never switch on an entry CapyBar didn't record, except for an app the user shows in CapyBar, and for a moment while its menu opens from the panel (lent: switched back off afterwards, never recorded). An entry the user switched back on in System Settings is let go and its app shown.
   - Without access to the list, switched-off apps stay off until access comes back or the user switches them on in System Settings › Menu Bar: say so in the panel.
-- **The list is checked first.** Only `isAllowed` of entries MenuBarAgent made is changed, everything else is written back as read. If the key, encoding or an entry looks different, hiding turns off; CapyBar's own records are still switched back on where their entries allow it, and the panel points to System Settings for the rest.
-- **Two grants.** Accessibility, and the one list file the user picks (Full Disk Access also works; never ask for it). No Screen Recording, no Input Monitoring. The global shortcut uses Carbon `RegisterEventHotKey`, which sees only its own combination.
+- **The list is checked first.** Only `isAllowed` of entries MenuBarAgent made is changed (the one exception: the access indicator's entry, which CapyBar may add), everything else is written back as read. If the key, encoding or an entry looks different, hiding turns off; CapyBar's own records are still switched back on where their entries allow it, and the panel points to System Settings for the rest.
+- **Two grants.** Accessibility, and the one list file the user picks (Full Disk Access also works; never ask for it). A second file, for the access indicator, is asked for only after the user turns on Hide for it, with the warning that they won't see when an app controls the Mac. No Screen Recording, no Input Monitoring. The global shortcut uses Carbon `RegisterEventHotKey`, which sees only its own combination.
 - **No network** except the opt-in update check (`version.json` from the latest GitHub release). No analytics, no accounts.
-- **Event-driven.** No repeating timers. React to app launches, wake, MenuBarAgent restarts, list-file changes and user actions. The exceptions: short polling while something the user opened is on screen (an icon's menu), one-shot rechecks after a hidden app launches, and the stall check 1.5 s after switching off. Never restart MenuBarAgent without the user's click: the whole menu bar blinks.
+- **Event-driven.** No repeating timers. React to app launches, wake, MenuBarAgent restarts, list-file changes and user actions. `log stream` runs only while the access indicator is hidden. The exceptions: short polling while something the user opened is on screen (an icon's menu), one-shot rechecks after a hidden app launches, and the stall checks, 4 s after switching off and 1.5 s after switching back on. Never restart MenuBarAgent without the user's click: the whole menu bar blinks.
 - **One copy owns the switches and their record.** It may be in any folder except Downloads, the Trash or a translocated path; of two such copies, the one LaunchServices resolves (a copy that can't hide doesn't count). While two run, only the one that switched apps off may write, and only to restore. Only a fresh download moves itself.
 - **Tests never touch the real menu bar or the real list.** The list store, Accessibility and clicks are faked.
 - **No default global shortcut.** It would take a combination away from every app.
@@ -65,7 +66,7 @@ scripts/bundle.sh                                                            # b
 1. Lint, tests and build pass (commands above).
 2. Update the docs that your change makes untrue:
    - behaviour users see: README "Features", "Install" and "FAQ", and the "?" tips in `SettingsView.swift`
-   - the website, `site/index.html`: it repeats the README's promises, features, install steps and FAQ, and its hero shows a copy of the panel. Check it whenever an app change or a README edit makes something there untrue (a feature added or removed, a limit, the permission, the download size, the macOS version, an install step, how the panel looks). Most changes don't touch it; only fix what is no longer true, in the same commit.
+   - the website, `site/index.html`: it repeats the README's promises, features, install steps and FAQ, and its hero shows a copy of the panel. Check it whenever an app change or a README edit makes something there untrue (a feature added or removed, a limit, the permission, the download size, the macOS version, an install step, how the panel looks). The indicator page repeats how hiding the access indicator works, its steps and its limits; raise its dates (page, structured data, `sitemap.xml`) when you change it. Most changes don't touch the website; only fix what is no longer true, in the same commit.
    - how hiding works: `docs/HOW_IT_WORKS.md`
    - re-hiding after events: `docs/RELIABILITY.md`, plus `scripts/check-reliability.sh agent` and `quit` on a real Mac
    - permissions, network or stored data: `SECURITY.md`

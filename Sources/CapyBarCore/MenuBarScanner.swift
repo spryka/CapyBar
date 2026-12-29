@@ -115,7 +115,12 @@ package enum MenuBarScanner {
             isExpired: { ContinuousClock.now >= deadline },
             children: { element in
                 AXUIElementSetMessagingTimeout(element, messagingTimeout)
-                return elementsAttribute(element, kAXChildrenAttribute)
+                var value: CFTypeRef?
+                switch AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) {
+                case .success: return value as? [AXUIElement] ?? []
+                case .noValue, .attributeUnsupported: return []
+                default: return nil
+                }
             },
             pid: pid(of:))
     }
@@ -129,21 +134,22 @@ package enum MenuBarScanner {
     /// Walks MenuBarAgent's windows down to `depth` levels. MenuBarAgent's own elements
     /// (wrapping groups, system items, the overflow arrow) are opened; an element of any
     /// other process is recorded and not opened, so an app's menus are never read.
-    /// Nil when `isExpired` turns true before the walk ends: a partial list would make
-    /// apps vanish.
+    /// Nil when `isExpired` turns true before the walk ends, or `children` is nil because
+    /// MenuBarAgent didn't answer: a partial list would make apps vanish.
     package static func slotPIDs<Node>(
         windows: [Node],
         agentPID: pid_t,
         depth limit: Int = slotDepth,
         isExpired: () -> Bool = { false },
-        children: (Node) -> [Node],
+        children: (Node) -> [Node]?,
         pid: (Node) -> pid_t?
     ) -> Set<pid_t>? {
         var found = Set<pid_t>()
         var pending = windows.map { ($0, 0) }
         while let (node, depth) = pending.popLast() {
             if isExpired() { return nil }
-            for kid in children(node) {
+            guard let kids = children(node) else { return nil }
+            for kid in kids {
                 guard let owner = pid(kid) else { continue }
                 if owner != agentPID {
                     found.insert(owner)
