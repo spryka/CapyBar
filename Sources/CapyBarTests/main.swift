@@ -34,6 +34,7 @@ let suites: [(name: String, run: @MainActor () -> Void)] = [
     ("menuBarSwitchesTests", { menuBarSwitchesTests() }),
     ("menuBarStallTests", { menuBarStallTests() }),
     ("shownRowsTests", { shownRowsTests() }),
+    ("indicatorTests", { indicatorTests() }),
 ]
 
 /// Suite functions declared in this folder's files: top-level, non-private `func …Tests()`.

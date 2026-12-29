@@ -3,7 +3,8 @@ import os
 
 private let logger = Log.logger("list-access")
 
-/// Access to the list file in Control Center's protected group container.
+/// Access to the protected files the user picks: the list file in Control Center's group
+/// container and, for hiding the access indicator, the Live Activity file.
 ///
 /// Full Disk Access opens it, but a file the user picks in an Open panel is enough: macOS
 /// then lets CapyBar read and write that one file, through CFPreferences as well, and
@@ -21,8 +22,8 @@ package enum ListFileAccess {
         case failed
     }
 
-    /// The file renewed from a bookmark, held for as long as CapyBar runs.
-    private static var accessed: URL?
+    /// The files renewed from a bookmark, by path, held for as long as CapyBar runs.
+    private static var accessed: [String: URL] = [:]
 
     /// A security-scoped bookmark of the picked file.
     package static func bookmark(for url: URL) -> Data? {
@@ -38,19 +39,20 @@ package enum ListFileAccess {
                 bookmarkDataIsStale: &isStale),
             isListFile(url, listFile: listFile)
         else {
-            logger.error("the list file's bookmark no longer resolves to it")
+            logger.error("the bookmark of \(listFile.lastPathComponent, privacy: .public) no longer resolves to it")
             return .failed
         }
-        stopAccessing()
-        if url.startAccessingSecurityScopedResource() { accessed = url }
+        let path = listFile.standardizedFileURL.path
+        accessed.removeValue(forKey: path)?.stopAccessingSecurityScopedResource()
+        if url.startAccessingSecurityScopedResource() { accessed[path] = url }
         guard isStale else { return .ok }
         return Self.bookmark(for: url).map(Renewal.refreshed) ?? .ok
     }
 
     /// Gives up the access `renew` started, at quit.
     package static func stopAccessing() {
-        accessed?.stopAccessingSecurityScopedResource()
-        accessed = nil
+        accessed.values.forEach { $0.stopAccessingSecurityScopedResource() }
+        accessed = [:]
     }
 
     /// Whether a URL picked in the panel (or resolved from a bookmark) is the list file.

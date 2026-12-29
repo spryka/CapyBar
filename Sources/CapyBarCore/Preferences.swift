@@ -20,6 +20,13 @@ package final class Preferences {
         /// Entry key → `SwitchState` raw value: the switches CapyBar turned off.
         package static let switchLedger = "switchedOffEntries"
         package static let listBookmark = "allowListBookmark"
+        package static let hidesIndicator = "hidesAccessIndicator"
+        package static let indicatorBookmark = "accessIndicatorBookmark"
+        /// What CapyBar changed to hide the access indicator, and has to put back.
+        package static let indicatorClients = "accessIndicatorClients"
+        package static let indicatorEntryBefore = "accessIndicatorEntryBefore"
+        package static let indicatorKnownClients = "accessIndicatorKnownClients"
+        package static let indicatorShownClients = "accessIndicatorShownClients"
     }
 
     /// Upper bounds so a corrupted or hand-edited plist cannot blow up memory or the
@@ -153,12 +160,74 @@ package final class Preferences {
     /// A security-scoped bookmark of the list file the user picked.
     package var listBookmark: Data? {
         get { defaults.data(forKey: Key.listBookmark) }
+        set { setData(newValue, Key.listBookmark) }
+    }
+
+    // MARK: - The access indicator (`IndicatorHider`)
+
+    /// The user hides macOS's access indicator. Off by default.
+    package var hidesIndicator: Bool {
+        get { defaults.bool(forKey: Key.hidesIndicator) }
+        set { defaults.set(newValue, forKey: Key.hidesIndicator) }
+    }
+
+    /// A security-scoped bookmark of the Live Activity file the user picked.
+    package var indicatorBookmark: Data? {
+        get { defaults.data(forKey: Key.indicatorBookmark) }
+        set { setData(newValue, Key.indicatorBookmark) }
+    }
+
+    /// Apps whose Live Activity CapyBar hides: false from before the write until it is
+    /// confirmed.
+    package var indicatorClients: [String: Bool] {
+        get {
+            (defaults.dictionary(forKey: Key.indicatorClients) ?? [:])
+                .filter { Self.isValidClientID($0.key) }.mapValues { $0 as? Bool ?? false }
+        }
+        set {
+            if newValue.isEmpty {
+                defaults.removeObject(forKey: Key.indicatorClients)
+            } else {
+                defaults.set(newValue, forKey: Key.indicatorClients)
+            }
+        }
+    }
+
+    /// Whether the white icon's entry in the menu bar list was on before CapyBar changed it;
+    /// nil when CapyBar hasn't.
+    package var indicatorEntryBefore: Bool? {
+        get { defaults.object(forKey: Key.indicatorEntryBefore) as? Bool }
         set {
             if let newValue {
-                defaults.set(newValue, forKey: Key.listBookmark)
+                defaults.set(newValue, forKey: Key.indicatorEntryBefore)
             } else {
-                defaults.removeObject(forKey: Key.listBookmark)
+                defaults.removeObject(forKey: Key.indicatorEntryBefore)
             }
+        }
+    }
+
+    /// Every app seen using Accessibility while hiding, so that a restart hides them at once.
+    package var indicatorKnownClients: Set<String> {
+        get { readSet(Key.indicatorKnownClients, Self.isValidClientID) }
+        set { writeSet(newValue, Key.indicatorKnownClients, Self.isValidClientID) }
+    }
+
+    /// Apps whose Live Activity the user turned back on in System Settings: left shown.
+    package var indicatorShownClients: Set<String> {
+        get { readSet(Key.indicatorShownClients, Self.isValidClientID) }
+        set { writeSet(newValue, Key.indicatorShownClients, Self.isValidClientID) }
+    }
+
+    /// A bundle ID, or the path of a tool without a bundle.
+    package nonisolated static func isValidClientID(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.count <= 1024
+    }
+
+    private func setData(_ value: Data?, _ key: String) {
+        if let value {
+            defaults.set(value, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
         }
     }
 
@@ -193,13 +262,13 @@ package final class Preferences {
         return result
     }
 
-    private func readSet(_ key: String) -> Set<String> {
+    private func readSet(_ key: String, _ isValid: (String) -> Bool = isValidBundleID) -> Set<String> {
         // Keep the valid strings of a damaged list rather than dropping all of it.
         let raw = (defaults.array(forKey: key) ?? []).compactMap { $0 as? String }
-        return Set(raw.lazy.filter(Self.isValidBundleID).prefix(Self.maxEntries))
+        return Set(raw.filter(isValid).prefix(Self.maxEntries))
     }
 
-    private func writeSet(_ value: Set<String>, _ key: String) {
-        defaults.set(Array(value.filter(Self.isValidBundleID).sorted().prefix(Self.maxEntries)), forKey: key)
+    private func writeSet(_ value: Set<String>, _ key: String, _ isValid: (String) -> Bool = isValidBundleID) {
+        defaults.set(Array(value.filter(isValid).sorted().prefix(Self.maxEntries)), forKey: key)
     }
 }

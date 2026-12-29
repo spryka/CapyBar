@@ -12,7 +12,8 @@ import Foundation
 ///
 /// MenuBarAgent creates every entry itself and ignores (and replaces) one written from
 /// scratch, so CapyBar only ever flips `isAllowed` of an existing entry and writes every
-/// other field back exactly as read, in the format it was read in.
+/// other field back exactly as read, in the format it was read in. The one exception is the
+/// access indicator (`settingIndicator`): MenuBarAgent takes a new entry for it.
 ///
 /// An entry is keyed by the app System Settings shows, which need not be the process that
 /// draws the item: a helper in `Contents/Library/LoginItems` is listed only under the outer
@@ -221,6 +222,28 @@ package enum TrackedApplications {
             changed.insert(key)
         }
         return (list, changed)
+    }
+
+    // MARK: - The access indicator
+
+    /// The agent that draws macOS's "System & App Protection Override" icon.
+    package static let indicatorID = "com.apple.accessibility.AXVisualSupportAgent"
+
+    /// `list` with the indicator's entry allowed or not, added first when MenuBarAgent has
+    /// none. Nil when nothing changes. Only `IndicatorHider` uses it; to everything else
+    /// the entry is Apple's and protected.
+    package static func settingIndicator(_ allowed: Bool, in list: List) -> List? {
+        guard !list.entries.contains(where: { $0.bundleID == indicatorID }) else {
+            let (changed, keys) = setting(allowed, keys: [indicatorID], in: list)
+            return keys.isEmpty ? nil : changed
+        }
+        let key: [String: Any] = ["bundle": ["_0": indicatorID]]
+        let entry: [String: Any] = [
+            "isAllowed": allowed, "location": key, "menuItemLocations": [key],
+        ]
+        var changed = list
+        changed.raw.insert(contentsOf: [key, entry] as [Any], at: 0)
+        return changed
     }
 
     // MARK: - Fields

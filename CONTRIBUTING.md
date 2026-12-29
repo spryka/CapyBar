@@ -28,7 +28,7 @@ Hold Option while launching CapyBar to start with every icon visible: it switche
 Read [AGENTS.md](AGENTS.md) first: where things live, the rules and the done checklist. [How it works](docs/HOW_IT_WORKS.md) explains the approach. A pull request can't be merged if it breaks one of these rules:
 
 - If CapyBar quits, every app it switched off is switched back on, and the next launch puts things right after a crash.
-- Accessibility is the only permission, plus the one menu bar list file the user picks.
+- Accessibility is the only permission, plus the one menu bar list file the user picks, and a second file only if they hide the access indicator.
 - No network except the opt-in update check. No analytics.
 - No code from GPL projects (for example Ice). Your contribution is under the [MIT license](LICENSE).
 

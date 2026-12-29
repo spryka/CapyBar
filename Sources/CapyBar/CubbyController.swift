@@ -160,6 +160,8 @@ final class CubbyController {
     /// The settings' own switches and links, in the order drawn under the apps, for the
     /// keyboard.
     enum OptionRow: String, CaseIterable {
+        /// The last row of the app list, where this macOS has the indicator.
+        case accessIndicator
         /// The block that opens System Settings › Menu Bar, under the apps.
         case menuBarSettings
         /// The tiles, left to right, then the card's rows.
@@ -167,9 +169,11 @@ final class CubbyController {
         /// The block that opens System Settings › Login Items, under the card.
         case loginItemsSettings
 
-        /// The tiles, which `allCases` lists right after `menuBarSettings`. Three fit the
+        /// The tiles, which `shown` lists right after `menuBarSettings`. Three fit the
         /// panel's width.
         static let tiles: [OptionRow] = [.hideNewApps, .vpnStatus, .checksForUpdates]
+
+        @MainActor static let shown = allCases.filter { $0 != .accessIndicator || canHideIndicator }
 
         /// The row's ID among the settings rows. A bundle ID holds only letters, digits,
         /// "-" and ".", so the "#" keeps an app named like an option from sharing its ID.
@@ -235,17 +239,18 @@ final class CubbyController {
     /// The settings' rows, by ID, in the order drawn: the apps (bundle IDs), then
     /// the block under them, the tiles and the rest (`OptionRow.rowID`).
     private var settingsRows: [String] {
-        appEntries.map(\.bundleID) + OptionRow.allCases.map(\.rowID)
+        appEntries.map(\.bundleID) + OptionRow.shown.map(\.rowID)
     }
 
     /// The rows of tiles in `settingsRows`. The blocks that open System Settings, before the
     /// tiles and at the end, are rows of one, so that Tab stops at each.
     private func settingsTiles(in rows: [String]) -> [Range<Int>] {
+        let indicatorRows = OptionRow.shown.first == .accessIndicator ? 1 : 0
         assert(
-            OptionRow.allCases.starts(with: [.menuBarSettings] + OptionRow.tiles),
-            "The Menu Bar block, then the tiles come first in OptionRow")
-        assert(OptionRow.allCases.last == .loginItemsSettings, "The Login Items block comes last in OptionRow")
-        let menuBar = appEntries.count
+            OptionRow.shown.dropFirst(indicatorRows).starts(with: [.menuBarSettings] + OptionRow.tiles),
+            "The Menu Bar block, then the tiles come right under the app list in OptionRow")
+        assert(OptionRow.shown.last == .loginItemsSettings, "The Login Items block comes last in OptionRow")
+        let menuBar = appEntries.count + indicatorRows
         let firstTile = menuBar + 1
         return [menuBar..<firstTile, firstTile..<(firstTile + OptionRow.tiles.count), (rows.count - 1)..<rows.count]
     }
@@ -256,6 +261,14 @@ final class CubbyController {
     /// `isRepeat`: the key is held down (`PanelNavigator.handle`).
     func handlePanelKey(_ route: PanelKeyRoute, isRepeat: Bool = false) -> PanelNavigator.Effect {
         guard isReady else { return route == .key(.escape) ? .close : .ignored }
+        if asksForIndicatorFile {
+            switch route {
+            case .key(.escape): cancelIndicatorFile()
+            case .key(.returnKey): if !isRepeat { chooseIndicatorFile() }
+            default: return .ignored
+            }
+            return .handled
+        }
         updateNavigatorZones()
         if !hasIconKeys {
             // Without icons there is no search: only Tab, Escape, the arrows (which start
@@ -301,6 +314,7 @@ final class CubbyController {
     /// next icon, or opens System Settings.
     private func pressSettingsRow(_ id: String) {
         switch OptionRow(rowID: id) {
+        case .accessIndicator: setIndicatorHidden(!isIndicatorHidden)
         case .hideNewApps: hideNewApps.toggle()
         case .showsNotRunningApps: showsNotRunningApps.toggle()
         case .shortcut: isRecordingHotkey = true
@@ -338,7 +352,7 @@ final class CubbyController {
         navigator.setZones(panelZones, rows: rows, tiles: settingsTiles(in: rows))
     }
 
-    var acceptsTyping: Bool { isReady && hasIconKeys }
+    var acceptsTyping: Bool { isReady && hasIconKeys && !asksForIndicatorFile }
 
     /// What the field should show instead of `text`, if anything (`PanelNavigator.edit`).
     func editSearch(_ text: String, isComposing: Bool) -> String? {
@@ -381,6 +395,8 @@ final class CubbyController {
     func panelClosed() {
         isPanelOpen = false
         shownRows.panelClosed()
+        // The Open panel closes this one and brings it back to the same step.
+        if !isChoosingListFile { asksForIndicatorFile = false }
         // Closing the panel ends this try at adding CapyBar: no spinner left waiting, and
         // the next open reads the grant afresh. A grant made later still takes effect.
         if accessSetup.phase != .idle { accessSetup.stop() }
@@ -527,6 +543,28 @@ final class CubbyController {
     @ObservationIgnored private lazy var shownChecks = StallCheckSchedule { [weak self] keys, generation in
         self?.runShownCheck(keys, generation: generation)
     }
+    /// Hides macOS's own access indicator, when the user turned that on.
+    @ObservationIgnored private lazy var indicator: IndicatorHider = {
+        let hider = IndicatorHider(
+            list: ControlCenterListStore(), activities: liveActivities, watch: IndicatorLogWatch(), prefs: prefs,
+            ownBundleID: ownID)
+        hider.onProblemChange = { [weak self] in
+            self?.indicatorProblem = $0
+            // The switch shows off then, and only the user turns it on again.
+            if $0 == .failed { self?.hidesIndicator = false }
+        }
+        return hider
+    }()
+    @ObservationIgnored private let liveActivities = SystemLiveActivityStore()
+    /// The user's choice; `isIndicatorHidden` is what the switch shows.
+    private var hidesIndicator: Bool {
+        didSet { prefs.hidesIndicator = hidesIndicator }
+    }
+    private(set) var indicatorProblem: IndicatorHider.Problem?
+    /// The panel asks for the Live Activity file, only after the user turned hiding on.
+    private(set) var asksForIndicatorFile = false
+    private(set) var indicatorChoiceFailed = false
+
     /// The next stall check also looks for hidden apps still waiting for their entry.
     @ObservationIgnored private var checksUnlisted = false
     /// Quit, logout or Uninstall is under way: nothing hides any more, only the restore runs.
@@ -551,6 +589,7 @@ final class CubbyController {
         showsNotRunningApps = prefs.showsNotRunningApps
         showsVPNStatus = prefs.showsVPNStatus
         menuBarIcon = prefs.menuBarIcon
+        hidesIndicator = prefs.hidesIndicator
         hotkey = prefs.hotkey
         ownID = Bundle.main.bundleIdentifier ?? ""
         installProblem = Self.findInstallProblem(bundleID: ownID)
@@ -644,6 +683,12 @@ final class CubbyController {
     /// Renews access to the list file from the bookmark saved when the user picked it. Also
     /// in a copy that can't hide: it still switches back on what CapyBar switched off.
     private func renewListAccess() {
+        if let bookmark = prefs.indicatorBookmark,
+            case .refreshed(let fresh) = ListFileAccess.renew(
+                from: bookmark, listFile: SystemLiveActivityStore.fileURL)
+        {
+            prefs.indicatorBookmark = fresh
+        }
         guard let bookmark = prefs.listBookmark else { return }
         switch ListFileAccess.renew(from: bookmark) {
         case .ok, .failed: break
@@ -723,6 +768,9 @@ final class CubbyController {
     @discardableResult
     func prepareToQuit() -> Bool {
         beginShutdown()
+        // Left changed only without the file: macOS then still shows its white icon, so
+        // nothing is hidden for good and there is nothing to ask the user.
+        _ = restoreIndicator()
         return restoreSwitches()
     }
 
@@ -876,6 +924,7 @@ final class CubbyController {
         guard agentWatch.observe(MenuBarAgentWatch.currentPID()) else { return }
         logger.info("MenuBarAgent restarted \(LogEvent.agentRestarted.tag(), privacy: .public)")
         if menuBarProblem == .stalled { menuBarProblem = nil }
+        indicator.menuBarRestarted()
         switchKeeper.trigger(.agentRestarted)
     }
 
@@ -1058,6 +1107,12 @@ final class CubbyController {
             return "Another copy of CapyBar is running. Quit it first, then uninstall."
         }
         beginShutdown()
+        guard restoreIndicator() else {
+            isShuttingDown = false
+            apply()
+            return "Couldn’t bring back the access indicator. Turn on Hide for it and choose the file, then turn Hide "
+                + "off and uninstall again."
+        }
         guard restoreSwitches() else {
             isShuttingDown = false
             apply()
@@ -1119,6 +1174,7 @@ final class CubbyController {
     private var wantsReconcile: Bool {
         guard !isShuttingDown else { return false }
         return (wantsHiding && !hidden.isEmpty) || !switches.ledger.isEmpty || !switches.lentKeys.isEmpty
+            || hidesIndicator || indicator.hasRecord
     }
 
     /// An update from a version that hid icons another way: the list isn't open yet and
@@ -1136,6 +1192,7 @@ final class CubbyController {
     /// state (hidden, lent, paused, trust), so calling it again is always safe.
     private func apply(toggle: (id: String, hide: Bool)? = nil) {
         guard !isShuttingDown else { return }
+        defer { updateIndicator() }
         let hasOtherCopy = otherCopyRunning
         let hiding = wantsHiding
         // A second copy pauses normal writes. The copy that switched the apps must still
@@ -1201,6 +1258,77 @@ final class CubbyController {
         }
         listStatus = switches.status
         return complete
+    }
+
+    // MARK: - The access indicator
+
+    static var canHideIndicator: Bool { SystemLiveActivityStore.isSupported }
+
+    var isIndicatorHidden: Bool { hidesIndicator && indicatorProblem == nil }
+
+    /// The switch in the app list. The first time, or after the file's access went, the
+    /// panel asks for the file before anything changes.
+    func setIndicatorHidden(_ hide: Bool) {
+        notes.clearReport()
+        guard hide else {
+            hidesIndicator = false
+            apply()
+            // Turned on again later, it hides everything afresh.
+            prefs.indicatorShownClients = []
+            return
+        }
+        // The panel already says why this copy can't.
+        guard canHide else { return }
+        guard IndicatorLogWatch.isAllowed else {
+            indicatorProblem = .needsAdministrator
+            return
+        }
+        guard liveActivities.isWritable else {
+            indicatorChoiceFailed = false
+            asksForIndicatorFile = true
+            return
+        }
+        hidesIndicator = true
+        indicator.reset()
+        apply()
+    }
+
+    /// Cancel also gives up on an indicator that was hidden until the file's access went.
+    func cancelIndicatorFile() {
+        asksForIndicatorFile = false
+        if hidesIndicator { setIndicatorHidden(false) }
+    }
+
+    /// The step's button.
+    func chooseIndicatorFile() {
+        let file = SystemLiveActivityStore.fileURL
+        pickFile(file, message: "Choose \(file.lastPathComponent) to let CapyBar hide the access indicator.") {
+            [self] bookmark in
+            if let bookmark { prefs.indicatorBookmark = bookmark }
+            indicatorChoiceFailed = !liveActivities.isWritable
+            if !indicatorChoiceFailed {
+                asksForIndicatorFile = false
+                setIndicatorHidden(true)
+            }
+        }
+    }
+
+    /// Follows the same conditions as hiding apps. While another copy runs, only the one that
+    /// hides the indicator may write, and only to show it again.
+    private func updateIndicator() {
+        guard hidesIndicator || indicator.hasRecord else { return }
+        let hasOtherCopy = otherCopyRunning
+        guard indicator.isRunning || !hasOtherCopy else { return }
+        let wanted = wantsHiding && hidesIndicator && !hasOtherCopy
+        // Right after a launch or while the list file is replaced it can't be read for a moment.
+        guard !wanted || listStatus == .ready || indicator.isRunning else { return }
+        indicator.update(wanted: wanted)
+    }
+
+    /// At Quit and Uninstall. False when a Live Activity stays hidden.
+    private func restoreIndicator() -> Bool {
+        guard indicator.isRunning || (indicator.hasRecord && !otherCopyRunning) else { return true }
+        return indicator.restore()
     }
 
     var hasOutstandingLoans: Bool { !switches.lentKeys.isEmpty }
@@ -1330,17 +1458,25 @@ final class CubbyController {
     /// The setup step's button: the user picks the list file in an Open panel, which lets
     /// CapyBar open that one file. The panel steps aside meanwhile and comes back after.
     func chooseListFile() {
+        pickFile(ControlCenterListStore.fileURL) { [self] bookmark in
+            if let bookmark { prefs.listBookmark = bookmark }
+            apply()
+            listChoiceFailed = listStatus == .needsAccess
+        }
+    }
+
+    /// Asks for one protected file. The panel steps aside meanwhile and comes back as it was.
+    /// `picked` runs only when the user picked it.
+    private func pickFile(_ file: URL, message: String? = nil, picked: @escaping @MainActor (Data?) -> Void) {
         guard canHide, !isChoosingListFile else { return }
         isChoosingListFile = true
+        let hadSettings = showsSettings
         closePanel?()
-        ListFilePicker.choose { [weak self] url in
+        ListFilePicker.choose(file, message: message) { [weak self] url in
             guard let self else { return }
             isChoosingListFile = false
-            if let url {
-                if let bookmark = ListFileAccess.bookmark(for: url) { prefs.listBookmark = bookmark }
-                apply()
-                listChoiceFailed = listStatus == .needsAccess
-            }
+            if let url { picked(ListFileAccess.bookmark(for: url)) }
+            showsSettings = hadSettings
             reopenPanel?()
         }
     }
